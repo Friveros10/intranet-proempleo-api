@@ -64,6 +64,12 @@ export const decretosService = {
   listar(query: ListarDecretosQuery) {
     return repository.listar(query);
   },
+  regiones() {
+    return repository.regiones();
+  },
+  estados() {
+    return repository.estados();
+  },
 
   anios() {
     return repository.anios();
@@ -122,6 +128,9 @@ async function validarIntermediario(rut: number, usuario: number) {
 
 async function validarReferencias(data: GuardarDecretoInput, transaction: Transaction,
   anteriores: { corr_mar: number | null; corr_detmar: number | null }[] = []) {
+  if (!await repository.regionDisponible(data.reg_dec, transaction)) {
+    throw new AppError('Selecciona una región registrada', 400);
+  }
   const verificadas = new Set<string>();
   for (const detalle of data.detalles) {
     if (anteriores.some((item) => item.corr_mar === detalle.corr_mar && item.corr_detmar === detalle.corr_detmar)) continue;

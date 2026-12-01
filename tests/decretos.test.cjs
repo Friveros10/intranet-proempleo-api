@@ -40,7 +40,7 @@ test('intermediarios se filtran por la region del usuario en servidor, incluso A
 
 test('modelos usan DECRETOS y DECDET con campos exactos, sin columnas de Hacienda ni id ficticio', () => {
   assert.deepEqual(Object.keys(Decreto.getAttributes()).sort(), [
-    'fol_dec', 'folprov_dec', 'ano_dec', 'fec_dec', 'obs_dec', 'mon_dec', 'cob_dec',
+    'fol_dec', 'folprov_dec', 'ano_dec', 'reg_dec', 'fec_dec', 'obs_dec', 'mon_dec', 'cob_dec',
     'usu_cre', 'fec_cre', 'usu_mod', 'fec_mod', 'usu_eli', 'fec_eli', 'est_dec', 'rutint_dec', 'programaInt',
   ].sort());
   assert.deepEqual(Object.keys(Detalle.getAttributes()).sort(), [
@@ -62,30 +62,34 @@ test('asociaciones consultan por fol_dec sin agregar columnas ni constraints', (
   assert.equal(Detalle.getAttributes().id, undefined);
 });
 
-test('listado combina ano_dec y folio escapado, pagina 20 y ajusta pagina al total', async () => {
-  const count = mock.method(Decreto, 'count', async () => 41);
-  const find = mock.method(Decreto, 'findAll', async () => []);
-  const resultado = await repo.listar({ anio: 2026, folio: 'A%_[26]', page: 99 });
+test('listado combina año, estado y folio escapado y devuelve el DV del intermediario', async () => {
+  const query = mock.method(Decreto.sequelize, 'query', async () => [
+    { total: 41, totalPages: 3, pagina: 3, fila: 41, rutint_dec: '12345678', dvIntermediario: '5', reg_dec: 8, nombreRegion: 'Biobío' },
+  ]);
+  const resultado = await repo.listar({ anio: 2026, folio: 'A%_[26]', estado: 'ACTIVO', reg_dec: 8, page: 99 });
   assert.deepEqual(resultado.pagination, { page: 3, limit: 20, total: 41, totalPages: 3 });
-  const query = find.mock.calls[0].arguments[0];
-  assert.equal(query.where.ano_dec, 2026);
-  assert.equal(query.where.fec_dec, undefined);
-  assert.equal(query.where.fol_dec[Op.like], '%A[%][_][[]26[]]%');
-  assert.deepEqual(query.where, count.mock.calls[0].arguments[0].where);
-  assert.equal(query.offset, 40);
-  assert.equal(query.limit, 20);
-  assert.deepEqual(query.order, [['ano_dec', 'DESC'], ['fec_dec', 'DESC'], ['fol_dec', 'DESC']]);
-  const generator = Decreto.sequelize.getQueryInterface().queryGenerator;
-  const sql = generator.selectQuery(Decreto.getTableName(), { where: query.where }, Decreto);
-  assert.match(sql, /\[ano_dec\] = 2026/);
-  assert.doesNotMatch(sql, /DATEFROMPARTS|YEAR\(/);
+  assert.deepEqual(resultado.data, [{ rutint_dec: '12345678', dvIntermediario: '5', reg_dec: 8, nombreRegion: 'Biobío' }]);
+  const [sql, { replacements }] = query.mock.calls[0].arguments;
+  assert.match(sql, /WHERE ano_dec = :anio AND fol_dec LIKE :folio AND est_dec = :estado AND reg_dec = :reg_dec/);
+  assert.match(sql, /i\.dvIntermediario/);
+  assert.match(sql, /fuente = d\.origen/);
+  assert.match(sql, /CONVERT\(VARCHAR\(50\), rut_int\) = LTRIM\(RTRIM\(CONVERT\(VARCHAR\(50\), d\.rutint_dec\)\)\)/);
+  assert.doesNotMatch(sql, /\bTRY_(CONVERT|CAST)\b/i);
+  assert.deepEqual(replacements, { anio: 2026, estado: 'ACTIVO', reg_dec: 8, folio: '%A[%][_][[]26[]]%', pagina: 99, limite: 20 });
 });
 
 test('listado sin filtros y sin resultados mantiene pagina 1', async () => {
-  const count = mock.method(Decreto, 'count', async () => 0);
-  mock.method(Decreto, 'findAll', async () => []);
-  assert.deepEqual((await repo.listar({ page: 8 })).pagination, { page: 1, limit: 20, total: 0, totalPages: 1 });
-  assert.deepEqual(count.mock.calls[0].arguments[0].where, {});
+  const query = mock.method(Decreto.sequelize, 'query', async () => [{ total: 0, totalPages: 1, pagina: 1, fila: null }]);
+  assert.deepEqual(await repo.listar({ page: 8 }), {
+    data: [], pagination: { page: 1, limit: 20, total: 0, totalPages: 1 },
+  });
+  assert.doesNotMatch(query.mock.calls[0].arguments[0], /est_dec = :estado/);
+});
+
+test('catálogo devuelve estados de ambas tablas', async () => {
+  const query = mock.method(Decreto.sequelize, 'query', async () => [{ estado: 'ACTIVO' }, { estado: 'INACTIVO' }]);
+  assert.deepEqual(await repo.estados(), ['ACTIVO', 'INACTIVO']);
+  assert.match(query.mock.calls[0].arguments[0], /FROM dbo\.DECRETOS[\s\S]+UNION[\s\S]+FROM dbo\.decretos_proempleo/);
 });
 
 test('catalogo agrupa ano_dec sin depender del formato ISO de fec_dec', async () => {

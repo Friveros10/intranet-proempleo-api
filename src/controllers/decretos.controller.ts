@@ -57,6 +57,12 @@ export const decretosController = {
   async anios(_req: Request, res: Response) {
     res.json(await service.anios());
   },
+  async regiones(_req: Request, res: Response) {
+    res.json(await service.regiones());
+  },
+  async estados(_req: Request, res: Response) {
+    res.json(await service.estados());
+  },
   async programas(req: Request, res: Response) {
     const { query } = programasDecretoSchema.parse({ query: req.query });
     res.json(await service.programas(query.anio));

@@ -42,9 +42,14 @@ export const oficioCoberturaRepository = {
       paginas AS (SELECT total, CASE WHEN total = 0 THEN 1 ELSE (total - 1) / :limite + 1 END totalPages FROM totales),
       meta AS (SELECT *, CASE WHEN :pagina > totalPages THEN totalPages ELSE :pagina END pagina FROM paginas)
       SELECT n.*, m.total, m.totalPages, m.pagina, r.Nom_region AS nom_region,
-        (SELECT COUNT(*) FROM (
-          SELECT ord_ofi FROM dbo.OFICIOCOB WHERE RTRIM(ord_ofi) = n.ord_ofi
-          UNION ALL SELECT ord_ofi FROM dbo.oficiocob_proempleo WHERE RTRIM(ord_ofi) = n.ord_ofi
+        (SELECT COALESCE(SUM(c.ben_ofi), 0) FROM (
+          SELECT cod_ciu, cod_com, NULLIF(LTRIM(RTRIM(jor_ofi)), '') AS jornada,
+            LTRIM(RTRIM(tip_ofi)) AS tipo, ben_ofi
+          FROM dbo.OFICIOCOB WHERE RTRIM(ord_ofi) = n.ord_ofi
+          UNION
+          SELECT cod_ciu, cod_com, NULLIF(LTRIM(RTRIM(jor_ofi)), ''),
+            LTRIM(RTRIM(tip_ofi)), ben_ofi
+          FROM dbo.oficiocob_proempleo WHERE RTRIM(ord_ofi) = n.ord_ofi
         ) c) AS totalCoberturas
       FROM meta m LEFT JOIN numerados n
         ON n.fila BETWEEN ((m.pagina - 1) * :limite + 1) AND (m.pagina * :limite)

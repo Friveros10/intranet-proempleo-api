@@ -7,6 +7,7 @@ export class DecretosProempleoModel extends Model<Decreto> {}
 DecretosProempleoModel.init({
   fol_dec: { type: 'CHAR(8)', primaryKey: true, allowNull: false },
   folprov_dec: 'CHAR(8)',
+  reg_dec: DataTypes.INTEGER,
   ano_dec: { type: DataTypes.INTEGER, allowNull: false },
   fec_dec: { type: 'DATETIME', allowNull: false },
   obs_dec: 'VARCHAR(250)',

@@ -9,9 +9,19 @@ import type { OrigenMarco } from '../validations/marco.validation';
 const LIMIT = 20;
 const columnas = `RTRIM(fol_dec) AS fol_dec, RTRIM(folprov_dec) AS folprov_dec, ano_dec, fec_dec, obs_dec,
   CONVERT(VARCHAR(50), mon_dec) AS mon_dec, cob_dec, usu_cre, fec_cre, usu_mod, fec_mod,
-  usu_eli, fec_eli, est_dec, rutint_dec, programaInt`;
+  usu_eli, fec_eli, est_dec, CONVERT(VARCHAR(50), rutint_dec) AS rutint_dec, programaInt, reg_dec`;
 const union = `SELECT ${columnas}, 'legacy' AS origen FROM dbo.DECRETOS
   UNION ALL SELECT ${columnas}, 'proempleo' AS origen FROM dbo.decretos_proempleo`;
+const intermediario = (origen: 'd.origen' | ':origen') => `OUTER APPLY (
+  SELECT TOP (1) RTRIM(nom_int) nombreIntermediario, RTRIM(dig_int) dvIntermediario
+  FROM (
+    SELECT rut_int, nom_int, dig_int, 'legacy' fuente FROM dbo.INTERMEDIARIOS
+    UNION ALL
+    SELECT rut_int, nom_int, dig_int, 'proempleo' FROM dbo.intermediarios_proempleo
+  ) intermediarios
+  WHERE CONVERT(VARCHAR(50), rut_int) = LTRIM(RTRIM(CONVERT(VARCHAR(50), d.rutint_dec)))
+  ORDER BY CASE WHEN fuente = ${origen} THEN 0 ELSE 1 END
+) i`;
 const marcos = `SELECT corr_mar, ano_mar, subtitulo_mar, item_mar, linea_mar, nombre_mar, est_mar, monto_mar, 'legacy' origen FROM dbo.MARCO
   UNION ALL SELECT corr_mar, ano_mar, subtitulo_mar, item_mar, linea_mar, nombre_mar, est_mar, monto_mar, 'proempleo' FROM dbo.marco_proempleo`;
 const glosas = `SELECT corr_detmar, corr_mar, CONVERT(VARCHAR(50), glo_detmar) glo_detmar, nom_detmar, mon_detmar, 'legacy' origen FROM dbo.MARCODET
@@ -22,7 +32,7 @@ export type ProgramaDecreto = {
 };
 export type GlosaDecreto = { corr_detmar: number; corr_mar: number; glo_detmar: string | null; nom_detmar: string };
 type GlosaConPresupuesto = GlosaDecreto & { montoMarco: string; totalAsignado: string; saldo: string };
-export type DecretoListado = Omit<Decreto, 'rutint_dec'> & { rutint_dec: number | null; origen: OrigenMarco; nombreIntermediario?: string | null; dvIntermediario?: string | null };
+export type DecretoListado = Decreto & { origen: OrigenMarco; nombreRegion: string | null; nombreIntermediario?: string | null; dvIntermediario?: string | null };
 type Fila = DecretoListado & { total: number; totalPages: number; pagina: number; fila: number | null };
 type DetalleFila = DecretoDetalle & {
   programa_nombre: string | null; programa_anio: number | null;
@@ -90,10 +100,12 @@ export const decretosRepository = {
     });
   },
 
-  async listar({ anio, folio, page }: ListarDecretosQuery) {
+  async listar({ anio, folio, estado, reg_dec, page }: ListarDecretosQuery) {
     const filtros = [
       ...(anio === undefined ? [] : ['ano_dec = :anio']),
       ...(folio ? ['fol_dec LIKE :folio'] : []),
+      ...(estado ? ['est_dec = :estado'] : []),
+      ...(reg_dec === undefined ? [] : ['reg_dec = :reg_dec']),
     ];
     const rows = await sequelize.query<Fila>(`
       WITH unificados AS (${union}),
@@ -102,14 +114,40 @@ export const decretosRepository = {
       totales AS (SELECT COUNT(*) total FROM filtrados),
       paginas AS (SELECT total, CASE WHEN total = 0 THEN 1 ELSE (total - 1) / :limite + 1 END totalPages FROM totales),
       meta AS (SELECT *, CASE WHEN :pagina > totalPages THEN totalPages ELSE :pagina END pagina FROM paginas)
-      SELECT n.*, m.total, m.totalPages, m.pagina FROM meta m LEFT JOIN numerados n
-        ON n.fila BETWEEN ((m.pagina - 1) * :limite + 1) AND (m.pagina * :limite) ORDER BY n.fila`, {
+      SELECT d.*, m.total, m.totalPages, m.pagina, i.dvIntermediario, RTRIM(r.Nom_region) AS nombreRegion FROM meta m LEFT JOIN numerados d
+        ON d.fila BETWEEN ((m.pagina - 1) * :limite + 1) AND (m.pagina * :limite)
+      ${intermediario('d.origen')}
+      LEFT JOIN dbo.REGIONES r ON r.cod_region = d.reg_dec
+      ORDER BY d.fila`, {
       type: QueryTypes.SELECT,
-      replacements: { anio, folio: `%${folio?.replace(/[\\%_[\]]/g, '[$&]') ?? ''}%`, pagina: page, limite: LIMIT },
+      replacements: { anio, estado, reg_dec, folio: `%${folio?.replace(/[\\%_[\]]/g, '[$&]') ?? ''}%`, pagina: page, limite: LIMIT },
     });
     const meta = rows[0];
     const data = rows.filter((row) => row.fila !== null).map(({ total, totalPages, pagina, fila, ...decreto }) => decreto);
     return { data, pagination: { page: meta.pagina, limit: LIMIT, total: meta.total, totalPages: meta.totalPages } };
+  },
+
+  regiones() {
+    return sequelize.query<{ cod_region: number; nom_region: string }>(`
+      SELECT cod_region, RTRIM(Nom_region) AS nom_region FROM dbo.REGIONES
+      WHERE cod_region > 0 AND Nom_region IS NOT NULL ORDER BY nom_region`,
+    { type: QueryTypes.SELECT });
+  },
+
+  async regionDisponible(codigo: number, transaction: Transaction) {
+    const rows = await sequelize.query(`
+      SELECT cod_region FROM dbo.REGIONES WHERE cod_region = :codigo AND Nom_region IS NOT NULL`,
+    { type: QueryTypes.SELECT, replacements: { codigo }, transaction });
+    return rows.length > 0;
+  },
+
+  async estados() {
+    const rows = await sequelize.query<{ estado: string }>(`
+      SELECT RTRIM(est_dec) AS estado FROM dbo.DECRETOS WHERE est_dec <> ''
+      UNION
+      SELECT RTRIM(est_dec) FROM dbo.decretos_proempleo WHERE est_dec <> ''
+      ORDER BY estado`, { type: QueryTypes.SELECT });
+    return rows.map(({ estado }) => estado);
   },
 
   async anios() {
@@ -123,18 +161,10 @@ export const decretosRepository = {
   async obtener(folio: string, origen: OrigenMarco = 'legacy', transaction?: Transaction) {
     const tabla = origen === 'proempleo' ? 'decretos_proempleo' : 'DECRETOS';
     const rows = await sequelize.query<DecretoListado>(`
-      SELECT ${columnas}, :origen AS origen, i.nombreIntermediario, i.dvIntermediario
+      SELECT ${columnas}, :origen AS origen, i.nombreIntermediario, i.dvIntermediario, RTRIM(r.Nom_region) AS nombreRegion
       FROM dbo.[${tabla}] d ${transaction ? 'WITH (UPDLOCK, HOLDLOCK)' : ''}
-      OUTER APPLY (
-        SELECT TOP (1) RTRIM(nom_int) nombreIntermediario, RTRIM(dig_int) dvIntermediario
-        FROM (
-          SELECT rut_int, nom_int, dig_int, 'legacy' fuente FROM dbo.INTERMEDIARIOS
-          UNION ALL
-          SELECT rut_int, nom_int, dig_int, 'proempleo' FROM dbo.intermediarios_proempleo
-        ) intermediarios
-        WHERE CONVERT(VARCHAR(20), rut_int) = LTRIM(RTRIM(CONVERT(VARCHAR(20), d.rutint_dec)))
-        ORDER BY CASE WHEN fuente = :origen THEN 0 ELSE 1 END
-      ) i
+      ${intermediario(':origen')}
+      LEFT JOIN dbo.REGIONES r ON r.cod_region = d.reg_dec
       WHERE fol_dec = :folio`, { type: QueryTypes.SELECT, replacements: { folio, origen }, transaction });
     return rows[0] ?? null;
   },
@@ -241,15 +271,15 @@ export const decretosRepository = {
   async crear(data: GuardarDecretoInput, usuario: string, transaction: Transaction) {
     await sequelize.query(`
       INSERT INTO dbo.decretos_proempleo
-        (fol_dec, folprov_dec, ano_dec, fec_dec, obs_dec, mon_dec, cob_dec, rutint_dec, programaInt, est_dec, usu_cre, fec_cre)
-      VALUES (:fol_dec, :folprov_dec, :ano_dec, DATEFROMPARTS(:anioFecha, :mesFecha, :diaFecha),
+        (fol_dec, folprov_dec, ano_dec, reg_dec, fec_dec, obs_dec, mon_dec, cob_dec, rutint_dec, programaInt, est_dec, usu_cre, fec_cre)
+      VALUES (:fol_dec, :folprov_dec, :ano_dec, :reg_dec, DATEFROMPARTS(:anioFecha, :mesFecha, :diaFecha),
         :obs_dec, :mon_dec, :cob_dec, :rutint_dec, :programaInt, 'ACTIVO', :usuario, GETDATE())`,
     { replacements: { ...reemplazos(data), usuario }, transaction });
   },
 
   async actualizar(folio: string, data: GuardarDecretoInput, usuario: string, transaction: Transaction) {
     await sequelize.query(`
-      UPDATE dbo.decretos_proempleo SET ano_dec = :ano_dec, fec_dec = DATEFROMPARTS(:anioFecha, :mesFecha, :diaFecha),
+      UPDATE dbo.decretos_proempleo SET ano_dec = :ano_dec, reg_dec = :reg_dec, fec_dec = DATEFROMPARTS(:anioFecha, :mesFecha, :diaFecha),
         obs_dec = :obs_dec, mon_dec = :mon_dec, cob_dec = :cob_dec, rutint_dec = :rutint_dec,
         programaInt = :programaInt, usu_mod = :usuario, fec_mod = GETDATE() WHERE fol_dec = :folio`,
     { replacements: { ...reemplazos(data), folio, usuario }, transaction });

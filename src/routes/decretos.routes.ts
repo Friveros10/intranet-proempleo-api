@@ -12,6 +12,8 @@ const router = Router();
 router.use(requireAuth, requireRoles('ADMIN', 'MINISTERIO'));
 router.get('/', validate(listarDecretosSchema), asyncHandler(controller.listar));
 router.get('/anios', asyncHandler(controller.anios));
+router.get('/estados', asyncHandler(controller.estados));
+router.get('/regiones', asyncHandler(controller.regiones));
 router.get('/programas', asyncHandler(controller.programas));
 router.get('/intermediarios', asyncHandler(controller.intermediarios));
 router.get('/programas/:id/glosas', validate(glosasDecretoSchema), asyncHandler(controller.glosas));

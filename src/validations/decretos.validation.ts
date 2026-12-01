@@ -20,6 +20,8 @@ export const listarDecretosSchema = z.object({
   query: z.object({
     anio: z.coerce.number().int().min(1900).max(9998).optional(),
     folio: z.string().trim().max(150).optional(),
+    estado: z.string().min(1).max(50).optional(),
+    reg_dec: z.coerce.number().int().positive().max(2147483647).optional(),
     page: z.coerce.number().int().positive().default(1),
   }),
 });
@@ -58,6 +60,7 @@ export const guardarDecretoSchema = z.object({
     mon_dec: monto.optional(),
     cob_dec: z.enum(coberturasDecreto),
     rutint_dec: id,
+    reg_dec: id,
     programaInt: z.enum(programasIntermediario),
     detalles: z.array(z.object({
       corr_mar: id, corr_detmar: z.number().int().nonnegative().max(2147483647), mon_decdet: monto,

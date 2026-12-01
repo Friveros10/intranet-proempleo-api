@@ -5,6 +5,7 @@ export interface Decreto {
   fol_dec: string;
   folprov_dec: string | null;
   ano_dec: number | null;
+  reg_dec: number | null;
   fec_dec: Date | null;
   obs_dec: string | null;
   mon_dec: string | number | null;
@@ -24,6 +25,7 @@ export class DecretosModel extends Model<Decreto> implements Decreto {
   declare fol_dec: string;
   declare folprov_dec: string | null;
   declare ano_dec: number | null;
+  declare reg_dec: number | null;
   declare fec_dec: Date | null;
   declare obs_dec: string | null;
   declare mon_dec: string | number | null;
@@ -43,6 +45,7 @@ DecretosModel.init({
   fol_dec: { type: DataTypes.STRING, primaryKey: true },
   folprov_dec: DataTypes.STRING,
   ano_dec: DataTypes.INTEGER,
+  reg_dec: DataTypes.INTEGER,
   fec_dec: DataTypes.DATE,
   obs_dec: DataTypes.STRING,
   mon_dec: DataTypes.DECIMAL,
