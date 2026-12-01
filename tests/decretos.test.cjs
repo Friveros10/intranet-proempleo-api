@@ -62,16 +62,26 @@ test('asociaciones consultan por fol_dec sin agregar columnas ni constraints', (
   assert.equal(Detalle.getAttributes().id, undefined);
 });
 
-test('listado combina año, estado y folio escapado y devuelve el DV del intermediario', async () => {
+test('listado conserva los filtros y pagina por decreto aunque un folio tenga varios detalles', async () => {
+  const meta = { total: 42, totalPages: 3, pagina: 3 };
+  const decreto = { fol_dec: 'A26D0001', origen: 'legacy', rutint_dec: '12345678', dvIntermediario: '5', reg_dec: 8, nombreRegion: 'Biobío' };
+  const detalles = [
+    { nombreMarco: 'Inversión en la comunidad', nombreGlosa: null, montoDetalle: '15885291286' },
+    { nombreMarco: 'Inversión en la comunidad', nombreGlosa: 'Gastos de administración', montoDetalle: '0' },
+  ];
+  const sinDetalle = { fol_dec: 'A26D0002', origen: 'proempleo' };
   const query = mock.method(Decreto.sequelize, 'query', async () => [
-    { total: 41, totalPages: 3, pagina: 3, fila: 41, rutint_dec: '12345678', dvIntermediario: '5', reg_dec: 8, nombreRegion: 'Biobío' },
+    ...detalles.map((detalle) => ({ ...meta, ...decreto, fila: 41, origenDetalle: 'legacy', ...detalle })),
+    { ...meta, ...sinDetalle, fila: 42, origenDetalle: null, nombreMarco: null, nombreGlosa: null, montoDetalle: null },
   ]);
   const resultado = await repo.listar({ anio: 2026, folio: 'A%_[26]', estado: 'ACTIVO', reg_dec: 8, page: 99 });
-  assert.deepEqual(resultado.pagination, { page: 3, limit: 20, total: 41, totalPages: 3 });
-  assert.deepEqual(resultado.data, [{ rutint_dec: '12345678', dvIntermediario: '5', reg_dec: 8, nombreRegion: 'Biobío' }]);
+  assert.deepEqual(resultado.pagination, { page: 3, limit: 20, total: 42, totalPages: 3 });
+  assert.deepEqual(resultado.data, [{ ...decreto, detalles }, { ...sinDetalle, detalles: [] }]);
   const [sql, { replacements }] = query.mock.calls[0].arguments;
   assert.match(sql, /WHERE ano_dec = :anio AND fol_dec LIKE :folio AND est_dec = :estado AND reg_dec = :reg_dec/);
   assert.match(sql, /i\.dvIntermediario/);
+  assert.match(sql, /FROM dbo\.DECDET\s+UNION ALL SELECT [^\n]+FROM dbo\.decretosDetalle_proempleo/);
+  assert.match(sql, /dt\.fol_dec = d\.fol_dec AND dt\.origen = d\.origen/);
   assert.match(sql, /fuente = d\.origen/);
   assert.match(sql, /CONVERT\(VARCHAR\(50\), rut_int\) = LTRIM\(RTRIM\(CONVERT\(VARCHAR\(50\), d\.rutint_dec\)\)\)/);
   assert.doesNotMatch(sql, /\bTRY_(CONVERT|CAST)\b/i);

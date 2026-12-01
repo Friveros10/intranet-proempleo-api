@@ -26,6 +26,9 @@ const marcos = `SELECT corr_mar, ano_mar, subtitulo_mar, item_mar, linea_mar, no
   UNION ALL SELECT corr_mar, ano_mar, subtitulo_mar, item_mar, linea_mar, nombre_mar, est_mar, monto_mar, 'proempleo' FROM dbo.marco_proempleo`;
 const glosas = `SELECT corr_detmar, corr_mar, CONVERT(VARCHAR(50), glo_detmar) glo_detmar, nom_detmar, mon_detmar, 'legacy' origen FROM dbo.MARCODET
   UNION ALL SELECT corr_detmar, corr_mar, CONVERT(VARCHAR(50), glo_detmar), nom_detmar, mon_detmar, 'proempleo' FROM dbo.marcodet_proempleo`;
+const columnasDetalle = 'fol_dec, corr_mar, corr_detmar, CONVERT(VARCHAR(50), mon_decdet) AS mon_decdet, sublinea';
+const detallesDecretos = `SELECT ${columnasDetalle}, 'legacy' AS origen FROM dbo.DECDET
+  UNION ALL SELECT ${columnasDetalle}, 'proempleo' FROM dbo.decretosDetalle_proempleo`;
 export type ProgramaDecreto = {
   corr_mar: number; ano_mar: number; subtitulo_mar: number; item_mar: number; linea_mar: number;
   nombre_mar: string; est_mar: string | null;
@@ -33,7 +36,11 @@ export type ProgramaDecreto = {
 export type GlosaDecreto = { corr_detmar: number; corr_mar: number; glo_detmar: string | null; nom_detmar: string };
 type GlosaConPresupuesto = GlosaDecreto & { montoMarco: string; totalAsignado: string; saldo: string };
 export type DecretoListado = Decreto & { origen: OrigenMarco; nombreRegion: string | null; nombreIntermediario?: string | null; dvIntermediario?: string | null };
-type Fila = DecretoListado & { total: number; totalPages: number; pagina: number; fila: number | null };
+type DetalleListado = { nombreMarco: string | null; nombreGlosa: string | null; montoDetalle: string | null };
+type DecretoConDetalles = DecretoListado & { detalles: DetalleListado[] };
+type Fila = DecretoListado & DetalleListado & {
+  total: number; totalPages: number; pagina: number; fila: number | null; origenDetalle: OrigenMarco | null;
+};
 type DetalleFila = DecretoDetalle & {
   programa_nombre: string | null; programa_anio: number | null;
   glosa_nombre: string | null; glosa_codigo: string | null;
@@ -113,17 +120,41 @@ export const decretosRepository = {
       numerados AS (SELECT *, ROW_NUMBER() OVER (ORDER BY ano_dec DESC, fec_dec DESC, fol_dec DESC, origen ASC) fila FROM filtrados),
       totales AS (SELECT COUNT(*) total FROM filtrados),
       paginas AS (SELECT total, CASE WHEN total = 0 THEN 1 ELSE (total - 1) / :limite + 1 END totalPages FROM totales),
-      meta AS (SELECT *, CASE WHEN :pagina > totalPages THEN totalPages ELSE :pagina END pagina FROM paginas)
-      SELECT d.*, m.total, m.totalPages, m.pagina, i.dvIntermediario, RTRIM(r.Nom_region) AS nombreRegion FROM meta m LEFT JOIN numerados d
+      meta AS (SELECT *, CASE WHEN :pagina > totalPages THEN totalPages ELSE :pagina END pagina FROM paginas),
+      detalles AS (${detallesDecretos}), programas AS (${marcos}), glosas AS (${glosas})
+      SELECT d.*, m.total, m.totalPages, m.pagina, i.nombreIntermediario, i.dvIntermediario,
+        RTRIM(r.Nom_region) AS nombreRegion, dt.origen AS origenDetalle, p.nombre_mar AS nombreMarco,
+        g.nom_detmar AS nombreGlosa, dt.mon_decdet AS montoDetalle
+      FROM meta m LEFT JOIN numerados d
         ON d.fila BETWEEN ((m.pagina - 1) * :limite + 1) AND (m.pagina * :limite)
       ${intermediario('d.origen')}
       LEFT JOIN dbo.REGIONES r ON r.cod_region = d.reg_dec
-      ORDER BY d.fila`, {
+      LEFT JOIN detalles dt ON dt.fol_dec = d.fol_dec AND dt.origen = d.origen
+      OUTER APPLY (
+        SELECT TOP (1) p.nombre_mar, p.origen FROM programas p WHERE p.corr_mar = dt.corr_mar
+        ORDER BY CASE WHEN p.origen = dt.origen THEN 0 ELSE 1 END, p.nombre_mar
+      ) p
+      OUTER APPLY (
+        SELECT TOP (1) g.nom_detmar FROM glosas g
+        WHERE g.corr_mar = dt.corr_mar AND g.corr_detmar = dt.corr_detmar
+        ORDER BY CASE WHEN g.origen = COALESCE(p.origen, dt.origen) THEN 0 ELSE 1 END, g.nom_detmar
+      ) g
+      ORDER BY d.fila, dt.corr_mar, dt.corr_detmar, dt.sublinea, dt.mon_decdet`, {
       type: QueryTypes.SELECT,
       replacements: { anio, estado, reg_dec, folio: `%${folio?.replace(/[\\%_[\]]/g, '[$&]') ?? ''}%`, pagina: page, limite: LIMIT },
     });
     const meta = rows[0];
-    const data = rows.filter((row) => row.fila !== null).map(({ total, totalPages, pagina, fila, ...decreto }) => decreto);
+    const agrupados = new Map<number, DecretoConDetalles>();
+    for (const { total, totalPages, pagina, fila, origenDetalle, nombreMarco, nombreGlosa, montoDetalle, ...decreto } of rows) {
+      if (fila === null) continue;
+      let grupo = agrupados.get(fila);
+      if (!grupo) {
+        grupo = { ...decreto, detalles: [] };
+        agrupados.set(fila, grupo);
+      }
+      if (origenDetalle != null) grupo.detalles.push({ nombreMarco, nombreGlosa, montoDetalle });
+    }
+    const data = [...agrupados.values()];
     return { data, pagination: { page: meta.pagina, limit: LIMIT, total: meta.total, totalPages: meta.totalPages } };
   },
 
