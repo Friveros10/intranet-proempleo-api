@@ -29,7 +29,9 @@ export const folioOficioSchema = z.object({
 
 export const crearOrdinarioSchema = z.object({
   body: z.object({
-    ord_ofi: folio, cod_region: id, ...camposPeriodo,
+    ord_ofi: z.string().trim().regex(/^A\d{1,2}O\d{1,4}$/, 'Usa el formato A + hasta 2 dígitos + O + hasta 4 dígitos'),
+    ordext_ofi: z.string().trim().max(50).nullish().transform((valor) => valor || null),
+    cod_region: id, ...camposPeriodo,
   }).strict().refine(periodoValido, errorPeriodo),
 });
 
