@@ -13,9 +13,14 @@ const union = `SELECT ${columnas}, 'legacy' AS origen FROM dbo.CONDOC c
   UNION ALL SELECT ${columnas}, 'proempleo' AS origen FROM dbo.condoc_proempleo c`;
 const marcos = `SELECT corr_mar, ano_mar, nombre_mar, est_mar FROM dbo.MARCO
   UNION ALL SELECT corr_mar, ano_mar, nombre_mar, est_mar FROM dbo.marco_proempleo`;
+const documentosConCreador = `
+  SELECT d.*, COALESCE(NULLIF(LTRIM(RTRIM(u.log_usu)), ''), NULLIF(LTRIM(RTRIM(d.usu_cre)), '')) AS usu_log
+  FROM unificados d
+  LEFT JOIN dbo.users_proempleo u ON CONVERT(VARCHAR(50), u.rut_usu) = LTRIM(RTRIM(d.usu_cre))`;
 
 export type CondocListado = Condoc & {
   origen: OrigenMarco;
+  usu_log?: string | null;
   nom_are: string | null;
   nombre_mar: string | null;
 };
@@ -23,17 +28,21 @@ export type ProgramaCondoc = { corr_mar: number; ano_mar: number; nombre_mar: st
 type Fila = CondocListado & { total: number; totalPages: number; pagina: number; fila: number | null };
 
 export const condocRepository = {
-  async listar({ anio, folio, area, page }: ListarCondocQuery) {
+  async listar({ anio, folio, area, buscar, programa, creador, page }: ListarCondocQuery) {
     const filtros = [
       'fec_eli IS NULL',
       ...(anio === undefined ? [] : ['cod_ano = :anio']),
       ...(folio ? ['fol_condoc LIKE :folio'] : []),
       ...(area === undefined ? [] : ['cod_are = :area']),
+      ...(buscar ? ['(fol_condoc LIKE :buscar OR des_condoc LIKE :buscar)'] : []),
+      ...(programa === undefined ? [] : ['corr_mar = :programa']),
+      ...(creador === undefined ? [] : ['usu_log = :creador']),
     ];
     const rows = await sequelize.query<Fila>(`
       WITH unificados AS (${union}),
+      documentos AS (${documentosConCreador}),
       programas AS (${marcos}),
-      filtrados AS (SELECT * FROM unificados ${filtros.length ? `WHERE ${filtros.join(' AND ')}` : ''}),
+      filtrados AS (SELECT * FROM documentos WHERE ${filtros.join(' AND ')}),
       numerados AS (SELECT *, ROW_NUMBER() OVER (ORDER BY cod_ano DESC, id_condoc DESC, origen ASC) fila FROM filtrados),
       totales AS (SELECT COUNT(*) total FROM filtrados),
       paginas AS (SELECT total, CASE WHEN total = 0 THEN 1 ELSE (total - 1) / :limite + 1 END totalPages FROM totales),
@@ -50,6 +59,9 @@ export const condocRepository = {
         anio,
         folio: `%${folio?.replace(/[\\%_[\]]/g, '[$&]') ?? ''}%`,
         area,
+        ...(buscar ? { buscar: `%${buscar.replace(/[\\%_[\]]/g, '[$&]')}%` } : {}),
+        ...(programa === undefined ? {} : { programa }),
+        ...(creador === undefined ? {} : { creador }),
         pagina: page,
         limite: LIMIT,
       },
@@ -57,6 +69,25 @@ export const condocRepository = {
     const meta = rows[0];
     const data = rows.filter((row) => row.fila !== null).map(({ total, totalPages, pagina, fila, ...documento }) => documento);
     return { data, pagination: { page: meta.pagina, limit: LIMIT, total: meta.total, totalPages: meta.totalPages } };
+  },
+
+  async creadores() {
+    const rows = await sequelize.query<{ usu_log: string }>(`
+      WITH unificados AS (${union}), documentos AS (${documentosConCreador})
+      SELECT DISTINCT usu_log FROM documentos WHERE fec_eli IS NULL AND usu_log IS NOT NULL
+      ORDER BY usu_log`, { type: QueryTypes.SELECT });
+    return rows.map(({ usu_log }) => usu_log);
+  },
+
+  programasListado() {
+    return sequelize.query<{ corr_mar: number; nombre_mar: string | null }>(`
+      WITH programas AS (${marcos}), documentos AS (
+        SELECT corr_mar FROM dbo.CONDOC WHERE corr_mar > 0 AND fec_eli IS NULL
+        UNION SELECT corr_mar FROM dbo.condoc_proempleo WHERE corr_mar > 0 AND fec_eli IS NULL
+      )
+      SELECT d.corr_mar, MIN(p.nombre_mar) AS nombre_mar
+      FROM documentos d LEFT JOIN programas p ON p.corr_mar = d.corr_mar
+      GROUP BY d.corr_mar ORDER BY nombre_mar, d.corr_mar`, { type: QueryTypes.SELECT });
   },
 
   async anios() {

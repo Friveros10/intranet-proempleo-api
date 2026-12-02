@@ -29,6 +29,12 @@ export const condocController = {
   async areas(_req: Request, res: Response) {
     res.json(await service.areas());
   },
+  async creadores(_req: Request, res: Response) {
+    res.json(await service.creadores());
+  },
+  async programasListado(_req: Request, res: Response) {
+    res.json(await service.programasListado());
+  },
   async programasAnios(_req: Request, res: Response) {
     res.json(await service.programasAnios());
   },

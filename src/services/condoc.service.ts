@@ -33,6 +33,14 @@ export const condocService = {
     return repository.areas();
   },
 
+  creadores() {
+    return repository.creadores();
+  },
+
+  programasListado() {
+    return repository.programasListado();
+  },
+
   programasAnios() {
     return repository.programasAnios();
   },

@@ -15,6 +15,9 @@ export const listarCondocSchema = z.object({
     anio: anio.optional(),
     folio: z.string().trim().max(50).optional(),
     area: id.optional(),
+    buscar: z.string().trim().max(250).optional(),
+    programa: id.optional(),
+    creador: z.string().trim().min(1).max(50).optional(),
     page: z.coerce.number().int().positive().default(1),
   }),
 });
