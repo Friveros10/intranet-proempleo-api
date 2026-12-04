@@ -1,12 +1,13 @@
 export function insertarConCorrelativo(
-  heredada: "MARCO" | "MARCODET" | "DETDECHACIENDA" | "ITEMGASTOS" | "DETREINTEGRO",
+  heredada: "MARCO" | "MARCODET" | "DETDECHACIENDA" | "ITEMGASTOS" | "DETREINTEGRO" | "OBSDETRENDICION",
   tabla:
     | "marco_proempleo"
     | "marcodet_proempleo"
     | "detdechacienda_proempleo"
     | "itemgastos_proempleo"
-    | "detreintegro_proempleo",
-  llave: "corr_mar" | "corr_detmar" | "corr_dethac" | "corr_itemGas" | "corr_detrei",
+    | "detreintegro_proempleo"
+    | "obsdetrendicion_proempleo",
+  llave: "corr_mar" | "corr_detmar" | "corr_dethac" | "corr_itemGas" | "corr_detrei" | "id_obsren",
   columnas: string,
   valores: string,
 ) {

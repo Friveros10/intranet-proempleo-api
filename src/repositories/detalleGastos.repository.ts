@@ -162,10 +162,12 @@ export const detalleGastosRepository = {
       folio: number; item: number | null; monto: string; asiento: boolean; origen: ProyectoGasto["origen"];
       decreto: string; mes: number; anio: number; region: number | null;
       nombreItem: string | null; glosa: string | null; fecfac_detren: string | null; estado: string | null;
+      cheque: string | null; factura: string; egreso: string | null;
     }>(`
       SELECT r.fol_pro folio, r.corr_itemgas item, CONVERT(VARCHAR(40), r.mon_detren) monto,
         RTRIM(r.fol_dec) decreto, r.mes_detren mes, r.ano_detren anio, r.cod_region region,
         RTRIM(i.nom_itemGas) nombreItem, RTRIM(r.glo_detren) glosa,
+        RTRIM(r.che_detren) cheque, CONVERT(VARCHAR(40), r.fac_detren) factura, RTRIM(r.egr_detren) egreso,
         CONVERT(CHAR(10), r.fecfac_detren, 23) fecfac_detren, RTRIM(r.est_detren) estado,
         CONVERT(BIT, CASE WHEN r.EstApr_detren = :marca THEN 1 ELSE 0 END) asiento,
         CASE WHEN p.fol_pro IS NULL THEN 'legacy' ELSE 'proempleo' END origen
@@ -194,11 +196,17 @@ export const detalleGastosRepository = {
       UPDATE ${tablaNueva}
       SET usu_mod = :usuario, ${data ? 'mon_detren = :monto, glo_detren = :glosa' : "est_detren = 'ELIMINADO', fec_eli = GETDATE()"}
         ${cambiarFecha ? ", fecfac_detren = CONVERT(DATE, :fecfac_detren, 23)" : ""}
+        ${data?.cheque !== undefined ? ", che_detren = :cheque" : ""}
+        ${data?.factura !== undefined ? ", fac_detren = :factura" : ""}
+        ${data?.egreso !== undefined ? ", egr_detren = :egreso" : ""}
       WHERE corr_detren = :id
     `, {
       replacements: {
         id, usuario, ...(data && { monto: data.monto, glosa: data.glosa || null }),
         ...(cambiarFecha && { fecfac_detren: data?.fecfac_detren }),
+        ...(data?.cheque !== undefined && { cheque: data.cheque }),
+        ...(data?.factura !== undefined && { factura: data.factura }),
+        ...(data?.egreso !== undefined && { egreso: data.egreso }),
       }, transaction,
     });
     return { correlativo: id };

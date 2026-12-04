@@ -46,7 +46,11 @@ export const detalleGastosController = {
     const cambios = diferenciasAuditables(anterior, {
       ...anterior, monto: body.monto, glosa: body.glosa || null,
       fecfac_detren: body.fecfac_detren === undefined ? anterior.fecfac_detren : body.fecfac_detren,
-    }, [["monto", "Monto"], ["glosa", "Glosa detalle"], ["fecfac_detren", "Fecha de factura"]]);
+      cheque: body.cheque ?? anterior.cheque,
+      factura: body.factura ?? anterior.factura,
+      egreso: body.egreso === undefined ? anterior.egreso : body.egreso,
+    }, [["monto", "Monto"], ["glosa", "Glosa detalle"], ["fecfac_detren", "Fecha de factura"],
+      ["cheque", "Cheque"], ["factura", "Factura"], ["egreso", "Egreso"]]);
     registrarAuditoriaOpcional({
       ...auditoria, req, usuarioId: req.user.sub, region: anterior.region,
       accion: "DETALLE_GASTO_ACTUALIZADO", registroId: String(params.id),

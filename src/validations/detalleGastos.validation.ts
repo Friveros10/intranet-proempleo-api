@@ -51,6 +51,10 @@ export type CrearDetalleGastoInput = z.infer<
 
 export const gastoProempleoSchema = z.object({ params: z.object({ id: folio }) });
 export const editarDetalleGastoSchema = gastoProempleoSchema.extend({
-  body: crearDetalleGastoSchema.shape.body.pick({ monto: true, glosa: true, fecfac_detren: true }),
+  body: crearDetalleGastoSchema.shape.body.pick({ monto: true, glosa: true, fecfac_detren: true }).extend({
+    cheque: z.string().trim().max(15).optional(),
+    factura: z.string().trim().regex(/^\d{1,18}$/, "Ingresa un número de factura de hasta 18 dígitos.").optional(),
+    egreso: z.string().trim().max(15).nullable().optional(),
+  }),
 });
 export type EditarDetalleGastoInput = z.infer<typeof editarDetalleGastoSchema>["body"];
