@@ -130,8 +130,12 @@ export const horarioSemanalSchema = z
         dia: z.enum(DIAS_HORARIO),
         entrada: hora,
         salida: hora,
+        colacion: z.object({ entrada: hora, salida: hora }).strict().optional(),
       })
-      .strict(),
+      .strict()
+      .refine(({ entrada, salida, colacion }) => !colacion ||
+        (entrada < colacion.entrada && colacion.entrada < colacion.salida && colacion.salida < salida),
+      { path: ["colacion"], message: "La colación debe empezar y terminar dentro de la jornada" }),
   )
   .min(1, "Ingresa el horario de al menos un día")
   .max(DIAS_HORARIO.length)

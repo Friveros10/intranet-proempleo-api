@@ -28,7 +28,9 @@ function prepararHorario(horario: HorarioSemanal) {
     (a, b) => DIAS_HORARIO.indexOf(a.dia) - DIAS_HORARIO.indexOf(b.dia),
   );
   const horario_benpro = horario_benproJson
-    .map(({ dia, entrada, salida }) => `${dia} ${entrada} - ${salida}`)
+    .map(({ dia, entrada, salida, colacion }) => colacion
+      ? `${dia} ${entrada} - ${colacion.entrada} y ${colacion.salida} a ${salida}`
+      : `${dia} ${entrada} - ${salida}`)
     .join("\n");
   return { horario_benpro, horario_benproJson };
 }
