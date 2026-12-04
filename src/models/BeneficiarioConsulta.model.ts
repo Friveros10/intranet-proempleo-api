@@ -19,6 +19,9 @@ export interface BeneficiarioConsulta {
   sex_ben: string | null;
   est_ben: string | null;
   etn_ben: string | null;
+  nivedu_ben: string | null;
+  bne: boolean | null;
+  discapacidad: boolean | null;
   tel_ben: string | null;
   cel_ben: string | null;
   email_ben: string | null;
@@ -54,6 +57,9 @@ BeneficiarioConsultaModel.init(
     sex_ben: DataTypes.STRING,
     est_ben: DataTypes.STRING,
     etn_ben: DataTypes.STRING,
+    nivedu_ben: DataTypes.STRING(255),
+    bne: DataTypes.BOOLEAN,
+    discapacidad: DataTypes.BOOLEAN,
     tel_ben: DataTypes.STRING,
     cel_ben: DataTypes.STRING,
     email_ben: DataTypes.STRING,

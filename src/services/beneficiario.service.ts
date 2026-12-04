@@ -145,6 +145,10 @@ export const beneficiarioService = {
       ["telefono", "Teléfono"],
       ["celular", "Celular"],
       ["email", "Correo electrónico"],
+      ["etnia", "Etnia"],
+      ["nivelEducacional", "Escolaridad"],
+      ["bne", "BNE"],
+      ["discapacidad", "Discapacidad"],
       ["statusFicha", "Estado de ficha"],
     ]);
     registrarAuditoriaOpcional({

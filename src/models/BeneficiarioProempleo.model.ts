@@ -20,6 +20,8 @@ export interface BeneficiarioProempleo {
   sexo: string | null;
   nivelEducacional: string | null;
   etnia: string | null;
+  bne?: boolean | null;
+  discapacidad?: boolean | null;
   telefono: string | null;
   celular: string | null;
   email: string | null;
@@ -53,6 +55,8 @@ export class BeneficiarioProempleoModel
   declare sexo: string | null;
   declare nivelEducacional: string | null;
   declare etnia: string | null;
+  declare bne: boolean | null;
+  declare discapacidad: boolean | null;
   declare telefono: string | null;
   declare celular: string | null;
   declare email: string | null;
@@ -82,6 +86,8 @@ BeneficiarioProempleoModel.init(
     sexo: DataTypes.STRING,
     nivelEducacional: DataTypes.STRING(255),
     etnia: DataTypes.STRING,
+    bne: { type: DataTypes.BOOLEAN, allowNull: true },
+    discapacidad: { type: DataTypes.BOOLEAN, allowNull: true },
     telefono: DataTypes.STRING,
     celular: DataTypes.STRING,
     email: DataTypes.STRING,

@@ -59,6 +59,10 @@ export interface BeneficiarioListadoRow {
   tel_ben: string | null;
   cel_ben: string | null;
   email_ben: string | null;
+  etn_ben: string | null;
+  nivedu_ben: string | null;
+  bne: boolean | null;
+  discapacidad: boolean | null;
   status: number;
   statusFicha: number;
   origen: "historico" | "proempleo";
@@ -172,6 +176,10 @@ function mapearListado(model: BeneficiarioConsultaModel): BeneficiarioListadoRow
     tel_ben: ben.tel_ben,
     cel_ben: ben.cel_ben,
     email_ben: ben.email_ben,
+    etn_ben: ben.etn_ben,
+    nivedu_ben: ben.nivedu_ben,
+    bne: ben.bne ?? null,
+    discapacidad: ben.discapacidad ?? null,
     status: ben.status,
     statusFicha: ben.statusFicha,
     origen: ben.origen,
@@ -599,6 +607,10 @@ export const beneficiarioRepository = {
         telefono: data.telefono ?? null,
         celular: data.celular ?? null,
         email: data.email_ben ?? null,
+        etnia: data.etn_ben,
+        nivelEducacional: data.nivedu_ben,
+        bne: data.bne,
+        discapacidad: data.discapacidad,
         statusFicha: 2,
         usuarioModificacion: usu_mod,
         fechaModificacion: sequelize.fn("GETDATE") as unknown as Date,

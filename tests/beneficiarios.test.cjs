@@ -339,10 +339,16 @@ test('edicion y eliminacion de ProEmpleo escriben exclusivamente en tabla propia
   const oldRead = mock.method(legacy, 'findByPk', async () => assert.fail('Fallback historico'));
   const oldUpdate = mock.method(legacy, 'update', async () => assert.fail('Escritura historica'));
   const update = mock.method(proempleo, 'update', async () => [1]);
-  await repository.completarFicha(rut, ficha, '99');
+  await repository.completarFicha(rut, {
+    ...ficha, etn_ben: 'Mapuche', nivedu_ben: 'Media completa', bne: true, discapacidad: false,
+  }, '99');
   assert.equal(await repository.eliminar(rut, '99'), 1);
   const edited = update.mock.calls[0].arguments[0];
   assert.equal(edited.email, ficha.email_ben);
+  assert.equal(edited.etnia, 'Mapuche');
+  assert.equal(edited.nivelEducacional, 'Media completa');
+  assert.equal(edited.bne, true);
+  assert.equal(edited.discapacidad, false);
   assert.equal(edited.statusFicha, 2);
   assert.equal(edited.idRegion, 8);
   assert.equal(edited.usuarioModificacion, '99');
@@ -350,6 +356,36 @@ test('edicion y eliminacion de ProEmpleo escriben exclusivamente en tabla propia
   assert.equal(update.mock.calls[1].arguments[0].usuarioEliminacion, '99');
   assert.equal(oldRead.mock.callCount(), 0);
   assert.equal(oldUpdate.mock.callCount(), 0);
+});
+
+test('migracion de datos sociales expone booleanos de ProEmpleo y null en historicos', async () => {
+  const { up, down } = require('../migrations/202612040001-datos-sociales-beneficiarios');
+  const operaciones = [];
+  const tx = {};
+  const qi = {
+    sequelize: {
+      transaction: async (fn) => fn(tx),
+      query: async (sql, opciones) => {
+        assert.equal(opciones.transaction, tx);
+        if (sql.includes('OBJECT_ID')) return [{ existe: 1 }];
+        operaciones.push(sql);
+      },
+    },
+    addColumn: async (tabla, campo, atributos, opciones) => {
+      assert.equal(tabla.tableName, 'beneficiarios_proempleo');
+      assert.equal(atributos.type.key, 'BOOLEAN');
+      assert.equal(opciones.transaction, tx);
+      operaciones.push(campo);
+    },
+    removeColumn: async (_, campo) => operaciones.push(campo),
+  };
+  await up(qi);
+  assert.deepEqual(operaciones.slice(0, 2), ['bne', 'discapacidad']);
+  assert.match(operaciones[2], /CAST\(NULL AS BIT\) AS bne, CAST\(NULL AS BIT\) AS discapacidad/);
+  assert.match(operaciones[2], /p\.nivelEducacional.*p\.bne, p\.discapacidad/);
+  await down(qi);
+  assert.doesNotMatch(operaciones[3], / AS bne/);
+  assert.deepEqual(operaciones.slice(4), ['discapacidad', 'bne']);
 });
 
 test('ProEmpleo eliminado no permite editar ni usa fallback historico', async () => {

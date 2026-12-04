@@ -37,6 +37,10 @@ export const completarFichaBeneficiarioSchema = z.object({
     telefono: z.string().trim().nullable().optional(),
     celular: z.string().trim().nullable().optional(),
     email_ben: z.string().trim().email().nullable().optional(),
+    etn_ben: z.string().trim().max(255).nullable().optional(),
+    nivedu_ben: z.string().trim().max(255).nullable().optional(),
+    bne: z.boolean().optional(),
+    discapacidad: z.boolean().optional(),
   }),
 });
 
