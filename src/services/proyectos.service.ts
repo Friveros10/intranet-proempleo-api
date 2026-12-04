@@ -28,9 +28,11 @@ function prepararHorario(horario: HorarioSemanal) {
     (a, b) => DIAS_HORARIO.indexOf(a.dia) - DIAS_HORARIO.indexOf(b.dia),
   );
   const horario_benpro = horario_benproJson
-    .map(({ dia, entrada, salida, colacion }) => colacion
-      ? `${dia} ${entrada} - ${colacion.entrada} y ${colacion.salida} a ${salida}`
-      : `${dia} ${entrada} - ${salida}`)
+    .map(({ dia, entrada, salida, colacion }) =>
+      colacion
+        ? `${dia} ${entrada} - ${colacion.entrada} y ${colacion.salida} - ${salida}`
+        : `${dia} ${entrada} - ${salida}`,
+    )
     .join("\n");
   return { horario_benpro, horario_benproJson };
 }
@@ -124,23 +126,38 @@ async function catalogoGastosProyecto(
   transaction?: Transaction,
 ) {
   if (montoAsignado === null) {
-    return { marco: null, items: [], bloqueo: "Vincula un decreto al proyecto para ingresar el desglose." };
+    return {
+      marco: null,
+      items: [],
+      bloqueo: "Vincula un decreto al proyecto para ingresar el desglose.",
+    };
   }
-  const marcoRegistrado = proyecto.corr_mar && proyecto.corr_mar > 0 ? proyecto.corr_mar : null;
-  const decretos = marcoRegistrado ? [] : await repository.marcosDecretosGastos(proyecto.fol_pro, transaction);
-  const marcos = decretos.flatMap(({ corr_mar }) => corr_mar === null ? [] : [corr_mar]);
+  const marcoRegistrado =
+    proyecto.corr_mar && proyecto.corr_mar > 0 ? proyecto.corr_mar : null;
+  const decretos = marcoRegistrado
+    ? []
+    : await repository.marcosDecretosGastos(proyecto.fol_pro, transaction);
+  const marcos = decretos.flatMap(({ corr_mar }) =>
+    corr_mar === null ? [] : [corr_mar],
+  );
   const marco = marcoRegistrado ?? (marcos.length === 1 ? marcos[0] : null);
   if (!marco) {
     return {
-      marco, items: [],
-      bloqueo: marcos.length > 1
-        ? "El proyecto aún no tiene un marco registrado y sus decretos apuntan a más de uno."
-        : "El proyecto todavía no tiene un marco presupuestario definido.",
+      marco,
+      items: [],
+      bloqueo:
+        marcos.length > 1
+          ? "El proyecto aún no tiene un marco registrado y sus decretos apuntan a más de uno."
+          : "El proyecto todavía no tiene un marco presupuestario definido.",
     };
   }
-  const items = (await itemGastosRepository.listar(marco, transaction)).map((item) => ({
-    id: item.corr_itemGas, nombre_detalle: item.nom_itemGas, tipo: item.categoria ?? "",
-  }));
+  const items = (await itemGastosRepository.listar(marco, transaction)).map(
+    (item) => ({
+      id: item.corr_itemGas,
+      nombre_detalle: item.nom_itemGas,
+      tipo: item.categoria ?? "",
+    }),
+  );
   const ids = new Set<number>(items.map((item) => item.id));
   for (const gasto of proyecto.gastos) {
     if (ids.has(gasto.corr_itemGas)) continue;
@@ -153,24 +170,43 @@ async function catalogoGastosProyecto(
   return {
     marco,
     items,
-    bloqueo: items.length ? null : "El marco del proyecto no tiene ítems de gasto configurados.",
+    bloqueo: items.length
+      ? null
+      : "El marco del proyecto no tiene ítems de gasto configurados.",
   };
 }
 
-function validarItemsGasto(data: GuardarProyectoInput, items: readonly { id: number }[]) {
+function validarItemsGasto(
+  data: GuardarProyectoInput,
+  items: readonly { id: number }[],
+) {
   const ids = new Set(items.map((item) => item.id));
   if (data.gastos.some((gasto) => !ids.has(gasto.corr_itemGas))) {
-    throw new AppError("El desglose contiene ítems fuera del catálogo del proyecto.", 400);
+    throw new AppError(
+      "El desglose contiene ítems fuera del catálogo del proyecto.",
+      400,
+    );
   }
 }
 
-function guardarDesglose(data: GuardarProyectoInput, usuario: string, transaction: Transaction, montoAsignado: string) {
-  return repository.reemplazarGastos(data.fol_pro, data.gastos, {
-    anio: data.ano_pro,
-    mes: Number(data.fecini_pro.slice(5, 7)),
-    region: data.reg_pro,
-    usuario,
-  }, transaction, montoAsignado);
+function guardarDesglose(
+  data: GuardarProyectoInput,
+  usuario: string,
+  transaction: Transaction,
+  montoAsignado: string,
+) {
+  return repository.reemplazarGastos(
+    data.fol_pro,
+    data.gastos,
+    {
+      anio: data.ano_pro,
+      mes: Number(data.fecini_pro.slice(5, 7)),
+      region: data.reg_pro,
+      usuario,
+    },
+    transaction,
+    montoAsignado,
+  );
 }
 
 function rutValidado(rutFormateado: string) {
@@ -203,15 +239,8 @@ async function validarReferencias(data: GuardarProyectoInput) {
     repository.aniosProgramas(),
   ]);
   if (!intermediario)
-    throw new AppError(
-      "El intermediario seleccionado no existe",
-      400,
-    );
-  if (!ejecutor)
-    throw new AppError(
-      "El ejecutor seleccionado no existe",
-      400,
-    );
+    throw new AppError("El intermediario seleccionado no existe", 400);
+  if (!ejecutor) throw new AppError("El ejecutor seleccionado no existe", 400);
   if (!responsable)
     throw new AppError(
       "El responsable seleccionado no pertenece a la región del proyecto",
@@ -236,25 +265,58 @@ export const proyectosService = {
       throw new AppError("Esta acción está reservada al nivel central.", 403);
     }
     return sequelize.transaction(async (transaction) => {
-      const proyecto = await repository.obtener(folio, "proempleo", transaction);
+      const proyecto = await repository.obtener(
+        folio,
+        "proempleo",
+        transaction,
+      );
       if (!proyecto || proyecto.est_pro === "ELIMINADO") {
         throw new AppError("Proyecto no encontrado", 404);
       }
       const anterior = proyecto.estado_proyecto;
-      if (accion === "revisar" && (anterior === estados.revision || anterior === estados.autorizado)) {
-        await repository.actualizarEstado(folio, estados.revisado, {}, transaction);
+      if (
+        accion === "revisar" &&
+        (anterior === estados.revision || anterior === estados.autorizado)
+      ) {
+        await repository.actualizarEstado(
+          folio,
+          estados.revisado,
+          {},
+          transaction,
+        );
         return { ...proyecto, estado_proyecto: estados.revisado };
       }
       if (accion === "aprobar" && anterior === estados.revisado) {
         const codigo = codigoProyecto(proyecto.key_imp);
-        await repository.actualizarEstado(folio, estados.aprobado, { usuario, codigo }, transaction);
-        return { ...proyecto, estado_proyecto: estados.aprobado, usu_apr: usuario, key_imp: codigo };
+        await repository.actualizarEstado(
+          folio,
+          estados.aprobado,
+          { usuario, codigo },
+          transaction,
+        );
+        return {
+          ...proyecto,
+          estado_proyecto: estados.aprobado,
+          usu_apr: usuario,
+          key_imp: codigo,
+        };
       }
-      if (accion === "autorizar" && (anterior === estados.revisado || anterior === estados.aprobado)) {
-        await repository.actualizarEstado(folio, estados.autorizado, {}, transaction);
+      if (
+        accion === "autorizar" &&
+        (anterior === estados.revisado || anterior === estados.aprobado)
+      ) {
+        await repository.actualizarEstado(
+          folio,
+          estados.autorizado,
+          {},
+          transaction,
+        );
         return { ...proyecto, estado_proyecto: estados.autorizado };
       }
-      throw new AppError("La acción no está disponible para el estado actual del proyecto.", 409);
+      throw new AppError(
+        "La acción no está disponible para el estado actual del proyecto.",
+        409,
+      );
     });
   },
 
@@ -419,12 +481,24 @@ export const proyectosService = {
     const proyecto = await repository.obtener(folio, origen, transaction);
     if (!proyecto) throw new AppError("Proyecto no encontrado", 404);
     if (origen === "proempleo") {
-      const montoAsignado = await repository.montoDecretosActivos(folio, transaction);
-      const detalleGastos = await catalogoGastosProyecto(proyecto, montoAsignado, transaction);
-      const nombres = new Map(detalleGastos.items.map((item) => [item.id, item.nombre_detalle]));
+      const montoAsignado = await repository.montoDecretosActivos(
+        folio,
+        transaction,
+      );
+      const detalleGastos = await catalogoGastosProyecto(
+        proyecto,
+        montoAsignado,
+        transaction,
+      );
+      const nombres = new Map(
+        detalleGastos.items.map((item) => [item.id, item.nombre_detalle]),
+      );
       proyecto.gastos = proyecto.gastos.map((gasto) => ({
         ...gasto,
-        nombre: gasto.nombre ?? nombres.get(gasto.corr_itemGas) ?? nombreDetalleGasto(gasto.corr_itemGas),
+        nombre:
+          gasto.nombre ??
+          nombres.get(gasto.corr_itemGas) ??
+          nombreDetalleGasto(gasto.corr_itemGas),
       }));
       return { ...proyecto, mon_pro: montoAsignado ?? "0", detalleGastos };
     }
@@ -529,7 +603,10 @@ export const proyectosService = {
         usuario,
         transaction,
       );
-      return { region: proyecto.reg_pro, resultado: { fol_pro: folio, rut_ben: rut.cuerpo, ...data, ...horario } };
+      return {
+        region: proyecto.reg_pro,
+        resultado: { fol_pro: folio, rut_ben: rut.cuerpo, ...data, ...horario },
+      };
     });
   },
 
@@ -623,7 +700,11 @@ export const proyectosService = {
             transaction,
           );
         }
-        return { region: proyecto.reg_pro, periodoAnterior: anterior, resultado: { total: filas.length } };
+        return {
+          region: proyecto.reg_pro,
+          periodoAnterior: anterior,
+          resultado: { total: filas.length },
+        };
       },
     );
   },
@@ -653,7 +734,12 @@ export const proyectosService = {
           prepararHorario(data.horario_benproJson)),
       };
       const cambios = await repository.actualizarHorarioBeneficiario(
-        folio, rut, periodo, datos, usuario, transaction,
+        folio,
+        rut,
+        periodo,
+        datos,
+        usuario,
+        transaction,
       );
       if (!cambios.length) {
         throw new AppError("La asignación ProEmpleo no fue encontrada", 404);
@@ -690,13 +776,19 @@ export const proyectosService = {
       );
       if (!eliminado)
         throw new AppError("La asignación ProEmpleo no fue encontrada", 404);
-      return { region: proyecto.reg_pro, resultado: { fol_pro: folio, rut_ben: rut, ...periodo } };
+      return {
+        region: proyecto.reg_pro,
+        resultado: { fol_pro: folio, rut_ben: rut, ...periodo },
+      };
     });
   },
 
   async crear(data: GuardarProyectoInput, usuario: string) {
     if (data.gastos.length) {
-      throw new AppError("Vincula un decreto al proyecto para ingresar el desglose.", 409);
+      throw new AppError(
+        "Vincula un decreto al proyecto para ingresar el desglose.",
+        409,
+      );
     }
     await validarReferencias(data);
     const meses = mesesAproximados(data.fecini_pro, data.fecter_pro);
@@ -709,7 +801,13 @@ export const proyectosService = {
         data,
         transaction,
       );
-      await repository.crear({ ...data, mon_pro: "0" }, nombre, meses, usuario, transaction);
+      await repository.crear(
+        { ...data, mon_pro: "0" },
+        nombre,
+        meses,
+        usuario,
+        transaction,
+      );
       await coberturaProyectoRepository.reemplazar(
         data.fol_pro,
         "proempleo",
@@ -731,63 +829,98 @@ export const proyectosService = {
       throw new AppError("El folio no se puede modificar", 400);
     await validarReferencias(data);
     const meses = mesesAproximados(data.fecini_pro, data.fecter_pro);
-    return sequelize.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE }, async (transaction) => {
-      if (data.gastos.length && !await bloquearGastosProyecto(folioParam, transaction)) {
-        throw new AppError("El proyecto está siendo actualizado. Intenta nuevamente.", 409);
-      }
-      const actual = await repository.obtener(
-        folioParam,
-        "proempleo",
-        transaction,
-      );
-      if (!actual || actual.est_pro === "ELIMINADO") {
-        throw new AppError("Proyecto no encontrado para modificar", 404);
-      }
-      if (actual.estado_proyecto === estados.aprobado ||
-          (actual.estado_proyecto === estados.revisado && !nivelCentral)) {
-        throw new AppError("El proyecto requiere autorización del nivel central para modificarlo.", 403);
-      }
-      const montoAsignado = await repository.montoDecretosActivos(folioParam, transaction);
-      if (data.gastos.length) {
-        const { marco, items, bloqueo } = await catalogoGastosProyecto(actual, montoAsignado, transaction);
-        if (bloqueo) throw new AppError(bloqueo, 409);
-        validarItemsGasto(data, items);
-        if (marco && (!actual.corr_mar || actual.corr_mar < 0)) {
-          await repository.vincularMarcoGastos(folioParam, marco, transaction);
+    return sequelize.transaction(
+      { isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE },
+      async (transaction) => {
+        if (
+          data.gastos.length &&
+          !(await bloquearGastosProyecto(folioParam, transaction))
+        ) {
+          throw new AppError(
+            "El proyecto está siendo actualizado. Intenta nuevamente.",
+            409,
+          );
         }
-      }
-      const nombre =
-        actual.banco_pro === data.banco_pro
-          ? actual.nom_pro
-          : await nombreBanco(data.banco_pro, transaction);
-      const coberturas = await coberturaProyectoService.validar(
-        data,
-        transaction,
-      );
-      await repository.actualizar(
-        folioParam,
-        { ...data, mon_pro: montoAsignado ?? "0" },
-        nombre,
-        meses,
-        usuario,
-        transaction,
-      );
-      await coberturaProyectoRepository.reemplazar(
-        folioParam,
-        "proempleo",
-        coberturas,
-        usuario,
-        transaction,
-      );
-      if (data.gastos.length && montoAsignado !== null) {
-        await guardarDesglose(data, usuario, transaction, montoAsignado);
-      }
-      if (actual.estado_proyecto === estados.autorizado) {
-        const codigo = actual.key_imp ? codigoProyecto(actual.key_imp) : undefined;
-        await repository.actualizarEstado(folioParam, estados.revision, { codigo }, transaction);
-      }
-      return { anterior: actual, actualizado: await this.obtener(folioParam, "proempleo", transaction) };
-    });
+        const actual = await repository.obtener(
+          folioParam,
+          "proempleo",
+          transaction,
+        );
+        if (!actual || actual.est_pro === "ELIMINADO") {
+          throw new AppError("Proyecto no encontrado para modificar", 404);
+        }
+        if (
+          actual.estado_proyecto === estados.aprobado ||
+          (actual.estado_proyecto === estados.revisado && !nivelCentral)
+        ) {
+          throw new AppError(
+            "El proyecto requiere autorización del nivel central para modificarlo.",
+            403,
+          );
+        }
+        const montoAsignado = await repository.montoDecretosActivos(
+          folioParam,
+          transaction,
+        );
+        if (data.gastos.length) {
+          const { marco, items, bloqueo } = await catalogoGastosProyecto(
+            actual,
+            montoAsignado,
+            transaction,
+          );
+          if (bloqueo) throw new AppError(bloqueo, 409);
+          validarItemsGasto(data, items);
+          if (marco && (!actual.corr_mar || actual.corr_mar < 0)) {
+            await repository.vincularMarcoGastos(
+              folioParam,
+              marco,
+              transaction,
+            );
+          }
+        }
+        const nombre =
+          actual.banco_pro === data.banco_pro
+            ? actual.nom_pro
+            : await nombreBanco(data.banco_pro, transaction);
+        const coberturas = await coberturaProyectoService.validar(
+          data,
+          transaction,
+        );
+        await repository.actualizar(
+          folioParam,
+          { ...data, mon_pro: montoAsignado ?? "0" },
+          nombre,
+          meses,
+          usuario,
+          transaction,
+        );
+        await coberturaProyectoRepository.reemplazar(
+          folioParam,
+          "proempleo",
+          coberturas,
+          usuario,
+          transaction,
+        );
+        if (data.gastos.length && montoAsignado !== null) {
+          await guardarDesglose(data, usuario, transaction, montoAsignado);
+        }
+        if (actual.estado_proyecto === estados.autorizado) {
+          const codigo = actual.key_imp
+            ? codigoProyecto(actual.key_imp)
+            : undefined;
+          await repository.actualizarEstado(
+            folioParam,
+            estados.revision,
+            { codigo },
+            transaction,
+          );
+        }
+        return {
+          anterior: actual,
+          actualizado: await this.obtener(folioParam, "proempleo", transaction),
+        };
+      },
+    );
   },
 
   async eliminar(folio: number, usuario: string) {
@@ -806,7 +939,14 @@ function codigoProyecto(anterior: string | null): string {
   const caracteres = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   let codigo: string;
   do {
-    codigo = Array.from({ length: 8 }, () => caracteres[randomInt(caracteres.length)]).join("");
-  } while (codigo === anterior || !/[A-Z]/.test(codigo) || !/[0-9]/.test(codigo));
+    codigo = Array.from(
+      { length: 8 },
+      () => caracteres[randomInt(caracteres.length)],
+    ).join("");
+  } while (
+    codigo === anterior ||
+    !/[A-Z]/.test(codigo) ||
+    !/[0-9]/.test(codigo)
+  );
   return codigo;
 }
