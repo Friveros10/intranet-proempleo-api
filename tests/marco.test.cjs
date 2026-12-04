@@ -140,7 +140,11 @@ test('API autoriza ADMIN/MINISTERIO; escrituras solo en ProEmpleo, legacy solo l
   mock.method(service, 'anios', async () => [2026]);
   const obtener = mock.method(service, 'obtener', async (id, origen) => ({ corr_mar: id, origen, detalles: [] }));
   const crear = mock.method(service, 'crear', async () => ({ corr_mar: 100, origen: 'proempleo', detalles: [] }));
-  const actualizar = mock.method(service, 'actualizar', async (id) => ({ corr_mar: id, origen: 'proempleo', detalles: [] }));
+  const actualizar = mock.method(service, 'actualizar', async (id) => ({
+    marco: { corr_mar: id, origen: 'proempleo', detalles: [] },
+    anterior: { corr_mar: id },
+    glosasAnteriores: [],
+  }));
   const routes = require('../src/routes/marco.routes').default;
   const app = express();
   app.use(express.json());
@@ -212,7 +216,7 @@ test('creacion atomica usa solo tablas ProEmpleo y genera IDs sin tocar MARCO/MA
   assert.equal((await service.crear({
     ...entrada(), est_mar: 'inactivo', tip_mar: 'otro', ema_mar: 'otro@example.com',
   }, '123')).corr_mar, 42);
-  assert.equal(query.mock.calls.length, 2);
+  assert.equal(query.mock.calls.length, 7);
   for (const call of query.mock.calls) {
     assert.equal(call.arguments[1].transaction, tx);
     assert.doesNotMatch(call.arguments[0], /\[dbo\]\.\[(MARCO|MARCODET)\]/);
@@ -223,6 +227,21 @@ test('creacion atomica usa solo tablas ProEmpleo y genera IDs sin tocar MARCO/MA
   assert.equal(query.mock.calls[0].arguments[1].replacements.tip_mar, null);
   assert.equal(query.mock.calls[0].arguments[1].replacements.ema_mar, null);
   assert.equal(query.mock.calls[1].arguments[1].replacements.corr_mar, 42);
+  const items = query.mock.calls.slice(2).map(({ arguments: [sql, opciones] }) => {
+    assert.match(sql, /MAX\(\[corr_itemGas\]\) FROM dbo\.\[ITEMGASTOS\]/);
+    assert.match(sql, /MAX\(\[corr_itemGas\]\) FROM dbo\.\[itemgastos_proempleo\]/);
+    assert.match(sql, /INSERT INTO dbo\.\[itemgastos_proempleo\]/);
+    assert.equal(opciones.replacements.marco, 42);
+    assert.equal(opciones.replacements.usuario, '123');
+    return opciones.replacements.nombre;
+  });
+  assert.deepEqual(items, [
+    'ADM. GASTOS ADMINISTRATIVOS',
+    'ADM. SUELDOS PARA PERSONAL',
+    'OP. PERSONAS Y GASTOS ADMINISTRATIVOS',
+    'OP. MATERIALES Y HERRAMIENTAS',
+    'OP. SUELDOS DE BENEFICIARIOS',
+  ]);
   await assert.rejects(service.crear({ ...entrada(), detalles: [{ ...entrada().detalles[0], corr_detmar: 7 }] }, '123'), /identificador/);
 });
 
@@ -271,6 +290,8 @@ test('respuesta de guardado se lee antes de commit; un fallo de lectura tambien 
   });
   mock.method(repo, 'crear', async () => 42);
   mock.method(repo, 'guardarDetalle', async () => {});
+  const { itemGastosRepository } = require('../src/repositories/itemGastos.repository');
+  mock.method(itemGastosRepository, 'crear', async () => 1);
   const obtener = mock.method(repo, 'obtener', async () => { throw new Error('Fallo lectura'); });
   await assert.rejects(service.crear(entrada(), '123'), /Fallo lectura/);
   assert.equal(rollback, true);

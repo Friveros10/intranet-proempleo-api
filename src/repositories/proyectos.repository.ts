@@ -1,7 +1,8 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/sequelize";
 import { AppError } from "../utils/AppError";
-import { guardarAcumulado, guardarPresupuesto, montosProyectoSql } from "./montosProyecto.sql";
+import { guardarPresupuesto, montosProyectoSql } from "./montosProyecto.sql";
+import type { EstadoProyecto } from "../constants/EstadoProyecto";
 import type { OrigenMarco } from "../validations/marco.validation";
 import { horarioSemanalSchema } from "../validations/proyectos.validation";
 import type {
@@ -43,10 +44,10 @@ function leerHorarioJson(json: string | null): HorarioSemanal | null {
 const columnas = `p.fol_pro, RTRIM(p.nom_pro) AS nom_pro, p.rutint_pro, p.ruteje_pro, p.reg_pro, p.ciu_pro, p.com_pro,
   p.obj_pro, p.imp_pro, p.obs_pro, p.mes_pro, p.emp_pro, p.fecini_pro, p.fecter_pro, p.rutres_pro,
   CAST(p.mon_pro AS VARCHAR(18)) AS mon_pro, RTRIM(p.jor_pro) AS jor_pro, p.ano_pro, RTRIM(p.est_pro) AS est_pro,
-  p.usu_cre, p.fec_cre, p.usu_mod, p.fec_mod, p.usu_eli, p.fec_eli, p.corr_mar`;
+  p.usu_cre, p.fec_cre, p.usu_mod, p.fec_mod, p.usu_eli, p.fec_eli, p.corr_mar, p.usu_apr, p.key_imp`;
 
-const union = `SELECT ${columnas}, NULL AS banco_pro, 'legacy' AS origen FROM dbo.PROYECTOS p
-  UNION ALL SELECT ${columnas}, p.banco_pro, 'proempleo' AS origen FROM dbo.proyectos_proempleo p`;
+const union = `SELECT ${columnas}, NULL AS banco_pro, 'legacy' AS origen, N'Aprobado' AS estado_proyecto FROM dbo.PROYECTOS p
+  UNION ALL SELECT ${columnas}, p.banco_pro, 'proempleo' AS origen, p.estado_proyecto FROM dbo.proyectos_proempleo p`;
 
 const unionIntermediarios = `SELECT rut_int, RTRIM(dig_int) AS dig_int, nom_int, com_int, reg_int, Est_int, 'legacy' AS origen FROM dbo.INTERMEDIARIOS
   UNION ALL SELECT rut_int, RTRIM(dig_int) AS dig_int, nom_int, com_int, reg_int, Est_int, 'proempleo' AS origen FROM dbo.intermediarios_proempleo`;
@@ -82,6 +83,9 @@ export type ProyectoFila = {
   jor_pro: string | null;
   ano_pro: number | null;
   est_pro: string | null;
+  estado_proyecto: EstadoProyecto;
+  usu_apr: string | null;
+  key_imp: string | null;
   usu_cre: string | null;
   fec_cre: Date | null;
   usu_mod: string | null;
@@ -247,28 +251,24 @@ export const proyectosRepository = {
     return (rows[0]?.total ?? 0) > 0;
   },
 
-  async opcionesFiltros(anio: number, region?: number) {
+  async opcionesFiltros(anio?: number) {
     const base = `WITH proyectos AS (${union}), disponibles AS (
-      SELECT * FROM proyectos WHERE ano_pro = :anio ${region === undefined ? "" : "AND reg_pro = :region"}
-        AND (est_pro IS NULL OR est_pro <> 'ELIMINADO')
+      SELECT * FROM proyectos WHERE (est_pro IS NULL OR est_pro <> 'ELIMINADO')
     )`;
-    const options = {
-      type: QueryTypes.SELECT as const,
-      replacements: { anio, region },
-    };
+    const options = { type: QueryTypes.SELECT as const };
     const [regiones, intermediarios, ejecutores] = await Promise.all([
       sequelize.query<{ cod_region: number; nom_region: string }>(
-        `${base}
+        `${anio === undefined ? "" : base}
         SELECT r.cod_region, RTRIM(r.Nom_region) AS nom_region FROM dbo.REGIONES r
-        WHERE EXISTS (SELECT 1 FROM disponibles p WHERE p.reg_pro = r.cod_region)
+        ${anio === undefined ? "" : "WHERE EXISTS (SELECT 1 FROM disponibles p WHERE p.reg_pro = r.cod_region AND p.ano_pro = :anio)"}
         ORDER BY r.cod_region`,
-        options,
+        { ...options, replacements: anio === undefined ? {} : { anio } },
       ),
       sequelize.query<IntermediarioCatalogo>(
         `${base}
         SELECT i.rut_int, MAX(i.dig_int) AS dig_int, MAX(RTRIM(i.nom_int)) AS nom_int, MAX(i.com_int) AS com_int
         FROM (${unionIntermediarios}) i
-        WHERE EXISTS (SELECT 1 FROM disponibles p WHERE p.rutint_pro = i.rut_int)
+        WHERE EXISTS (SELECT 1 FROM disponibles p WHERE p.rutint_pro = i.rut_int AND p.ano_pro IN (2025, 2026))
         GROUP BY i.rut_int ORDER BY nom_int`,
         options,
       ),
@@ -276,7 +276,7 @@ export const proyectosRepository = {
         `${base}
         SELECT e.rut_eje, MAX(e.dig_eje) AS dig_eje, MAX(RTRIM(e.nom_eje)) AS nom_eje, MAX(e.com_eje) AS com_eje
         FROM (${unionEjecutores}) e
-        WHERE EXISTS (SELECT 1 FROM disponibles p WHERE p.ruteje_pro = e.rut_eje)
+        WHERE EXISTS (SELECT 1 FROM disponibles p WHERE p.ruteje_pro = e.rut_eje AND p.ano_pro IN (2025, 2026))
         GROUP BY e.rut_eje ORDER BY nom_eje`,
         options,
       ),
@@ -380,6 +380,7 @@ export const proyectosRepository = {
       ejecutores AS (${unionEjecutores}),
       responsables AS (${unionResponsables})
       SELECT ${columnas}, ${origen === "proempleo" ? "p.banco_pro" : "NULL"} AS banco_sel, :origen AS origen,
+        ${origen === "proempleo" ? "p.estado_proyecto" : "N'Aprobado'"} AS estado_proyecto,
         r.Nom_region AS nombreRegion, ci.nom_ciu AS nombreCiudad, co.nom_com AS nombreComuna,
         i.nom_int AS nombreIntermediario, i.dig_int, e.nom_eje AS nombreEjecutor, e.dig_eje,
         res.rut_res AS res_rut, res.dig_res AS res_dig, res.nom_res AS res_nom, res.pat_res AS res_pat,
@@ -606,6 +607,34 @@ export const proyectosRepository = {
       LEFT JOIN detalles d ON d.fol_dec = a.fol_dec AND d.corr_mar > 0
       WHERE ISNULL(a.est_decpro, '') <> 'ELIMINADO'
     `, { replacements: { folio }, type: QueryTypes.SELECT, transaction });
+  },
+
+  async montoDecretosActivos(folio: number, transaction?: Transaction) {
+    const [fila] = await sequelize.query<{ monto: string | null }>(`
+      WITH asociaciones AS (
+        SELECT fol_dec, mon_decpro, est_decpro FROM dbo.DECPRO WHERE fol_pro = :folio
+        UNION ALL SELECT fol_dec, mon_decpro, est_decpro FROM dbo.decpro_proempleo WHERE fol_pro = :folio
+      ), decretos AS (
+        SELECT fol_dec, est_dec FROM dbo.DECRETOS
+        UNION ALL SELECT fol_dec, est_dec FROM dbo.decretos_proempleo
+      )
+      SELECT CONVERT(VARCHAR(40), SUM(CAST(ISNULL(a.mon_decpro, 0) AS DECIMAL(38,0)))) monto
+      FROM asociaciones a
+      WHERE ISNULL(a.est_decpro, '') <> 'ELIMINADO'
+        AND EXISTS (SELECT 1 FROM decretos d WHERE d.fol_dec = a.fol_dec AND ISNULL(d.est_dec, '') <> 'ELIMINADO')
+    `, { replacements: { folio }, type: QueryTypes.SELECT, transaction });
+    return fila?.monto ?? null;
+  },
+
+  async sincronizarMontoDecretos(folio: number, transaction: Transaction) {
+    const monto = await this.montoDecretosActivos(folio, transaction) ?? "0";
+    if (BigInt(monto) > 999999999999999999n) {
+      throw new AppError("El total asignado al proyecto supera el máximo de 18 dígitos.", 409);
+    }
+    await sequelize.query(`
+      UPDATE dbo.proyectos_proempleo SET mon_pro = :monto WHERE fol_pro = :folio
+    `, { replacements: { folio, monto }, transaction });
+    return monto;
   },
 
   async vincularMarcoGastos(folio: number, marco: number, transaction: Transaction) {
@@ -934,27 +963,46 @@ export const proyectosRepository = {
     gastos: GastoProyectoInput[],
     contexto: { anio: number; mes: number; region: number; usuario: string },
     transaction: Transaction,
+    montoAsignado: string,
   ) {
-    const replacements = { folio, origen: "proempleo", items: gastos.map((gasto) => gasto.corr_itemGas) };
-    const rendiciones = await sequelize.query<{ item: number; total: string; anterior: string }>(`
+    const replacements = { folio, origen: "proempleo" };
+    const montos = await sequelize.query<{ item: number; minimo: string; presupuesto: string }>(`
       ${montosProyectoSql}
-      SELECT item, CONVERT(VARCHAR(40), rendido) total, CONVERT(VARCHAR(40), rendidoAnterior) anterior
-      FROM montos WHERE item IN (:items)
+      SELECT item, CONVERT(VARCHAR(40), CASE WHEN gastado > rendido THEN gastado ELSE rendido END) minimo,
+        CONVERT(VARCHAR(40), presupuesto) presupuesto
+      FROM montos
     `, { type: QueryTypes.SELECT, replacements, transaction });
-    const porItem = new Map(rendiciones.map((fila) => [fila.item, fila]));
+    const minimoPorItem = new Map(montos.map((fila) => [fila.item, fila.minimo]));
+
+    const presupuestos = new Map(montos.map((fila) => [fila.item, BigInt(fila.presupuesto)]));
+    for (const gasto of gastos) presupuestos.set(gasto.corr_itemGas, BigInt(gasto.mon_proitemgas));
+    const total = [...presupuestos.values()].reduce((suma, monto) => suma + monto, 0n);
+    if (total > BigInt(montoAsignado)) {
+      throw new AppError("El presupuesto distribuido supera el monto asignado por los decretos.", 409);
+    }
 
     for (const gasto of gastos) {
-      const total = BigInt(gasto.compaGas);
-      const rendicion = porItem.get(gasto.corr_itemGas);
-      if (total < BigInt(rendicion?.total ?? "0") || total > BigInt(gasto.mon_proitemgas)) {
-        throw new AppError("El gasto del ítem debe cubrir lo ya rendido y no superar su presupuesto.", 409);
+      if (BigInt(gasto.mon_proitemgas) < BigInt(minimoPorItem.get(gasto.corr_itemGas) ?? "0")) {
+        throw new AppError("El presupuesto del ítem no puede ser menor que el gasto ya registrado.", 409);
       }
       const partida = { folio, item: gasto.corr_itemGas };
       await guardarPresupuesto({ ...partida, ...contexto, monto: gasto.mon_proitemgas }, transaction);
-      await guardarAcumulado({
-        ...partida, monto: String(total - BigInt(rendicion?.anterior ?? "0")),
-      }, transaction);
     }
+  },
+
+  async actualizarEstado(
+    folio: number,
+    estado: EstadoProyecto,
+    aprobacion: { usuario?: string; codigo?: string },
+    transaction: Transaction,
+  ) {
+    await sequelize.query(
+      `UPDATE dbo.proyectos_proempleo
+       SET estado_proyecto = :estado, usu_apr = COALESCE(:usuario, usu_apr),
+           key_imp = COALESCE(:codigo, key_imp)
+       WHERE fol_pro = :folio`,
+      { replacements: { folio, estado, usuario: aprobacion.usuario ?? null, codigo: aprobacion.codigo ?? null }, transaction },
+    );
   },
 
   async eliminar(folio: number, usuario: string, transaction: Transaction) {

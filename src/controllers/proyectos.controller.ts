@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { proyectosService as service } from "../services/proyectos.service";
 import {
   catalogoPorComunaSchema,
+  cambiarEstadoProyectoSchema,
   eliminarProyectoSchema,
   guardarProyectoSchema,
   listarProyectosSchema,
@@ -43,6 +44,10 @@ function usuario(req: Request) {
   if (!req.user || !/^\d{1,50}$/.test(req.user.sub))
     throw new AppError("Sesión inválida", 401);
   return req.user.sub;
+}
+
+function esNivelCentral(req: Request) {
+  return req.user?.roles.some((rol) => rol === "ADMIN" || rol === "MINISTERIO") ?? false;
 }
 
 export const proyectosController = {
@@ -114,7 +119,7 @@ export const proyectosController = {
     res.json(
       await service.intermediarios(
         query.comuna,
-        res.locals.regionProyectos ?? query.region,
+        query.region,
       ),
     );
   },
@@ -123,7 +128,7 @@ export const proyectosController = {
     res.json(
       await service.ejecutores(
         query.comuna,
-        res.locals.regionProyectos ?? query.region,
+        query.region,
       ),
     );
   },
@@ -245,7 +250,7 @@ export const proyectosController = {
   async actualizar(req: Request, res: Response) {
     const { body } = guardarProyectoSchema.parse({ body: req.body });
     const usuarioId = usuario(req);
-    const { anterior, actualizado } = await service.actualizar(Number(req.params.folio), body, usuarioId);
+    const { anterior, actualizado } = await service.actualizar(Number(req.params.folio), body, usuarioId, esNivelCentral(req));
     const cambios = diferenciasAuditables(anterior, actualizado, [
       ["banco_pro", "Proyecto del banco"], ["nom_pro", "Nombre"], ["ano_pro", "Año"],
       ["rutint_pro", "Intermediario"], ["ruteje_pro", "Ejecutor"], ["rutres_pro", "Responsable"],
@@ -253,6 +258,7 @@ export const proyectosController = {
       ["obj_pro", "Objetivo"], ["imp_pro", "Impacto"], ["mon_pro", "Monto"], ["jor_pro", "Jornada"],
       ["emp_pro", "Cantidad de beneficiarios"], ["fecini_pro", "Fecha de inicio"], ["fecter_pro", "Fecha de término"],
       ["corr_mar", "Marco presupuestario"],
+      ["estado_proyecto", "Estado del proyecto"],
     ]);
     if (body.gastos.length) {
       const previos = new Map(anterior.gastos.map((item) => [item.corr_itemGas, item]));
@@ -270,6 +276,14 @@ export const proyectosController = {
     auditar(req, usuarioId, "PROYECTO_ACTUALIZADO", actualizado.fol_pro, actualizado.reg_pro,
       cambios.join(" · ") || "Proyecto guardado sin cambios.");
     res.json(actualizado);
+  },
+  async cambiarEstado(req: Request, res: Response) {
+    const { params, body } = cambiarEstadoProyectoSchema.parse({ params: req.params, body: req.body });
+    const usuarioId = usuario(req);
+    const proyecto = await service.cambiarEstado(params.folio, body.accion, usuarioId, esNivelCentral(req));
+    auditar(req, usuarioId, "PROYECTO_ACTUALIZADO", proyecto.fol_pro, proyecto.reg_pro,
+      `Estado del proyecto: ${proyecto.estado_proyecto}.`);
+    res.json(proyecto);
   },
   async eliminar(req: Request, res: Response) {
     const { params } = eliminarProyectoSchema.parse({ params: req.params });

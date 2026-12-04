@@ -146,12 +146,12 @@ export const ejecutoresRepository = {
     return actualizados;
   },
 
-  async responsablesPorComuna(comuna: number): Promise<ResponsableListado[]> {
+  async responsablesPorRegion(region: number): Promise<ResponsableListado[]> {
     return sequelize.query<ResponsableListado>(`
       SELECT * FROM (${unionResponsables}) r
-      WHERE r.com_res = :comuna AND (r.Est_res IS NULL OR RTRIM(r.Est_res) <> 'ELIMINADO')
+      WHERE r.reg_res = :region AND (r.Est_res IS NULL OR RTRIM(r.Est_res) <> 'ELIMINADO')
       ORDER BY r.nom_res ASC, r.pat_res ASC, r.rut_res ASC`, {
-      type: QueryTypes.SELECT, replacements: { comuna },
+      type: QueryTypes.SELECT, replacements: { region },
     });
   },
 

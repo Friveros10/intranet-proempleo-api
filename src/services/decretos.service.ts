@@ -6,15 +6,26 @@ import type { Transaction } from 'sequelize';
 import { AppError } from '../utils/AppError';
 import { usuarioSicapRepository } from '../repositories/sicap/usuarioSicap.repository';
 import { proyectosRepository } from '../repositories/proyectos.repository';
+import { bloquearGastosProyecto } from '../repositories/montosProyecto.sql';
 
 export const decretosService = {
   async desvincularProyecto(folio: string, origen: OrigenMarco, proyectoFolio: number, origenProyecto: OrigenMarco, usuario: string) {
     const { region } = await this.contextoAsignacion(folio, origen);
     return sequelize.transaction(async (transaction) => {
+      if (origenProyecto === 'proempleo' && !await bloquearGastosProyecto(proyectoFolio, transaction)) {
+        throw new AppError('El proyecto está siendo actualizado. Intenta nuevamente.', 409);
+      }
       const proyecto = await proyectosRepository.obtener(proyectoFolio, origenProyecto, transaction);
       if (!proyecto) throw new AppError('Proyecto no encontrado', 404);
       if (Number(proyecto.reg_pro) !== Number(region)) throw new AppError('El proyecto debe pertenecer a la región del intermediario del decreto', 400);
       if (!await repository.desvincularProyecto(folio, proyectoFolio, usuario, transaction)) throw new AppError('No hay una asociación modificable entre este proyecto y el decreto', 404);
+      if (origenProyecto === 'proempleo') {
+        const monto = await proyectosRepository.sincronizarMontoDecretos(proyectoFolio, transaction);
+        const distribuido = proyecto.gastos.reduce((total, gasto) => total + BigInt(gasto.mon_proitemgas), 0n);
+        if (distribuido > BigInt(monto)) {
+          throw new AppError('Reduce el presupuesto distribuido antes de quitar esta asociación.', 409);
+        }
+      }
       return { region, asociacion: { fol_dec: folio, fol_pro: proyectoFolio } };
     });
   },
@@ -45,6 +56,9 @@ export const decretosService = {
     const { decreto, region } = await this.contextoAsignacion(folio, origen);
     if (folio.toUpperCase().includes('P')) throw new AppError('No se pueden asignar proyectos a folios con P', 400);
     return sequelize.transaction(async (transaction) => {
+      if (data.origen === 'proempleo' && !await bloquearGastosProyecto(data.fol_pro, transaction)) {
+        throw new AppError('El proyecto está siendo actualizado. Intenta nuevamente.', 409);
+      }
       // Serializa las asignaciones de un mismo proyecto y comprueba ambas fuentes.
       await sequelize.query('SELECT fol_pro FROM dbo.proyectos_proempleo WITH (UPDLOCK, HOLDLOCK) WHERE fol_pro = :folio', { replacements: { folio: data.fol_pro }, transaction });
       await sequelize.query('SELECT fol_pro FROM dbo.PROYECTOS WITH (UPDLOCK, HOLDLOCK) WHERE fol_pro = :folio', { replacements: { folio: data.fol_pro }, transaction });
@@ -53,6 +67,7 @@ export const decretosService = {
       if (Number(proyecto.reg_pro) !== Number(region)) throw new AppError('El proyecto debe pertenecer a la región del intermediario del decreto', 400);
       if ((await proyectosRepository.decretos(data.fol_pro, transaction)).some((d) => d.fol_dec === folio)) throw new AppError('El proyecto ya está asociado al decreto', 409);
       await proyectosRepository.asignarDecreto(data.fol_pro, folio, data.mon_decpro, usuario, transaction, decreto.folprov_dec ?? '');
+      if (data.origen === 'proempleo') await proyectosRepository.sincronizarMontoDecretos(data.fol_pro, transaction);
       return { region, asociacion: { fol_dec: folio, fol_pro: data.fol_pro } };
     });
   },

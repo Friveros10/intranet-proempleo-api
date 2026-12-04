@@ -9,7 +9,7 @@ import {
   ciudadesSchema,
   comunasSchema,
   guardarResponsableSchema,
-  responsablesPorComunaSchema,
+  responsablesPorRegionSchema,
 } from '../validations/intermediarios.validation';
 import { AppError } from '../utils/AppError';
 import { diferenciasAuditables, valorAuditable } from '../utils/auditoriaCambios';
@@ -39,8 +39,8 @@ export const intermediariosController = {
     res.json(await service.comunas(query));
   },
   async responsables(req: Request, res: Response) {
-    const { query } = responsablesPorComunaSchema.parse({ query: req.query });
-    res.json(await service.responsablesPorComuna(query.comuna));
+    const { query } = responsablesPorRegionSchema.parse({ query: req.query });
+    res.json(await service.responsablesPorRegion(query.region));
   },
   async crearResponsable(req: Request, res: Response) {
     const { body } = guardarResponsableSchema.parse({ body: req.body });

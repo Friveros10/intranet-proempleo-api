@@ -48,8 +48,8 @@ export const intermediariosService = {
     return intermediario;
   },
 
-  responsablesPorComuna(comuna: number) {
-    return repository.responsablesPorComuna(comuna);
+  responsablesPorRegion(region: number) {
+    return repository.responsablesPorRegion(region);
   },
 
   async crear(data: GuardarIntermediarioInput, usuario: string) {

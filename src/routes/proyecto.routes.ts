@@ -15,6 +15,7 @@ import { AppError } from "../utils/AppError";
 import { registrarAuditoriaOpcional } from "../utils/auditoriaOpcional";
 import {
   catalogoPorComunaSchema,
+  cambiarEstadoProyectoSchema,
   eliminarProyectoSchema,
   guardarProyectoSchema,
   listarProyectosSchema,
@@ -179,6 +180,12 @@ router.put(
   validate(obtenerProyectoSchema),
   validate(guardarProyectoSchema),
   asyncHandler(controller.actualizar),
+);
+router.patch(
+  "/proempleo/:folio/estado",
+  admin,
+  validate(cambiarEstadoProyectoSchema),
+  asyncHandler(controller.cambiarEstado),
 );
 router.delete(
   "/proempleo/:folio",

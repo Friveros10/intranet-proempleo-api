@@ -1,5 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '../database/sequelize';
+import { ESTADOS_PROYECTO, type EstadoProyecto } from '../constants/EstadoProyecto';
 
 // Continuación de dbo.PROYECTOS: mismas columnas con los tipos reales de SQL
 // Server, más banco_pro (referencia al banco de proyectos ProEmpleo,
@@ -37,6 +38,7 @@ export interface ProyectoProempleo {
   usu_eli: string | null;
   fec_eli: Date | null;
   est_pro: string | null;
+  estado_proyecto: EstadoProyecto;
   mon_pro: string | null;
   jor_pro: string | null;
   com_pro: number | null;
@@ -91,6 +93,7 @@ export class ProyectosProempleoModel extends Model<ProyectoProempleo> implements
   declare usu_eli: string | null;
   declare fec_eli: Date | null;
   declare est_pro: string | null;
+  declare estado_proyecto: EstadoProyecto;
   declare mon_pro: string | null;
   declare jor_pro: string | null;
   declare com_pro: number | null;
@@ -145,6 +148,7 @@ ProyectosProempleoModel.init({
   usu_eli: { type: 'VARCHAR(50)', allowNull: true },
   fec_eli: { type: 'DATETIME', allowNull: true },
   est_pro: { type: 'VARCHAR(50)', allowNull: true },
+  estado_proyecto: { type: 'NVARCHAR(32)', allowNull: false, defaultValue: ESTADOS_PROYECTO.revision },
   mon_pro: { type: 'NUMERIC(18,0)', allowNull: true },
   jor_pro: { type: 'VARCHAR(15)', allowNull: true },
   com_pro: { type: DataTypes.INTEGER, allowNull: true },

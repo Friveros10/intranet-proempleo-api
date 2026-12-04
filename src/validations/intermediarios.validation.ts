@@ -32,7 +32,7 @@ export const comunasSchema = z.object({
     .refine((q) => q.region !== undefined || q.ciudad !== undefined, 'Debes indicar región o ciudad'),
 });
 
-export const responsablesPorComunaSchema = z.object({ query: z.object({ comuna: id }) });
+export const responsablesPorRegionSchema = z.object({ query: z.object({ region: id }) });
 
 export const guardarResponsableSchema = z.object({
   body: z.object({
@@ -56,7 +56,10 @@ export const guardarIntermediarioSchema = z.object({
     reg_int: id,
     ciu_int: id,
     com_int: id,
-    tel_int: z.string().trim().regex(/^\d{1,10}$/, 'El teléfono debe ser numérico de hasta 10 dígitos').nullable().default(null),
+    tel_int: z.string().trim()
+      .regex(/^\d{1,10}$/, 'El teléfono debe ser numérico de hasta 10 dígitos')
+      .refine((valor) => Number(valor) <= 2147483647, 'El teléfono no puede superar 2147483647')
+      .nullable().default(null),
     ema_int: email(50),
     int_int: z.boolean().default(false),
     rut_res: z.number().int().positive().max(2147483647).nullable().default(null),

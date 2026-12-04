@@ -16,7 +16,7 @@ export const DetalleDeGastos = [
   },
   {
     id: 4,
-    nombre_detalle: "Detalle de Gastos ADM. SUELDOS PARA PERSONAL",
+    nombre_detalle: "ADM. SUELDOS PARA PERSONAL",
     tipo: "Personal"
   },
   {

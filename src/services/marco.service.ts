@@ -1,4 +1,6 @@
 import { marcoRepository } from '../repositories/marco.repository';
+import { itemGastosRepository } from '../repositories/itemGastos.repository';
+import { DetalleDeGastos } from '../constants/DetalleDeGastos';
 import { AppError } from '../utils/AppError';
 import type { GuardarMarcoInput, ListarMarcosQuery, OrigenMarco } from '../validations/marco.validation';
 import { sequelize } from '../database/sequelize';
@@ -30,6 +32,12 @@ export const marcoService = {
       }, usuario, transaction);
       for (const detalle of data.detalles) {
         await marcoRepository.guardarDetalle(corr_mar, data, detalle, usuario, transaction);
+      }
+      for (const item of [...DetalleDeGastos].sort((a, b) => b.id - a.id)) {
+        await itemGastosRepository.crear(corr_mar, {
+          nombre: item.nombre_detalle.trim(),
+          categoria: item.tipo,
+        }, usuario, transaction);
       }
       return this.obtener(corr_mar, 'proempleo', transaction);
     });

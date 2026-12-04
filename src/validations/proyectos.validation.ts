@@ -93,6 +93,11 @@ export const eliminarProyectoSchema = z.object({
   params: z.object({ folio: id }),
 });
 
+export const cambiarEstadoProyectoSchema = z.object({
+  params: z.object({ folio: id }),
+  body: z.object({ accion: z.enum(["revisar", "aprobar", "autorizar"]) }).strict(),
+});
+
 export const listarBeneficiariosProyectoSchema = z.object({
   params: z.object({ folio: id }),
   query: z
@@ -234,9 +239,10 @@ const gastoSchema = z
   .object({
     corr_itemGas: z.number().int().positive().max(2147483647),
     mon_proitemgas: monto,
-    compaGas: monto,
+    compaGas: monto.optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ corr_itemGas, mon_proitemgas }) => ({ corr_itemGas, mon_proitemgas }));
 
 export const guardarProyectoSchema = z.object({
   body: z
