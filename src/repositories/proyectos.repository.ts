@@ -126,6 +126,8 @@ export type ResponsableProyecto = {
 };
 
 export type ProyectoDetalle = ProyectoListado & {
+  categoriaBanco: string | null;
+  alcanceBanco: string | null;
   digIntermediario: string | null;
   digEjecutor: string | null;
   responsable: ResponsableProyecto | null;
@@ -358,10 +360,13 @@ export const proyectosRepository = {
     origen: OrigenMarco = "legacy",
     transaction?: Transaction,
   ): Promise<ProyectoDetalle | null> {
-    const tabla = origen === "proempleo" ? "proyectos_proempleo" : "PROYECTOS";
+    const esProempleo = origen === "proempleo";
+    const tabla = esProempleo ? "proyectos_proempleo" : "PROYECTOS";
     const rows = await sequelize.query<
       ProyectoListado & {
         banco_sel: number | null;
+        categoriaBanco: string | null;
+        alcanceBanco: string | null;
         dig_int: string | null;
         dig_eje: string | null;
         res_rut: number | null;
@@ -379,14 +384,17 @@ export const proyectosRepository = {
       WITH intermediarios AS (${unionIntermediarios}),
       ejecutores AS (${unionEjecutores}),
       responsables AS (${unionResponsables})
-      SELECT ${columnas}, ${origen === "proempleo" ? "p.banco_pro" : "NULL"} AS banco_sel, :origen AS origen,
-        ${origen === "proempleo" ? "p.estado_proyecto" : "N'Aprobado'"} AS estado_proyecto,
+      SELECT ${columnas}, ${esProempleo ? "p.banco_pro" : "NULL"} AS banco_sel, :origen AS origen,
+        ${esProempleo ? "b.categoria" : "NULL"} AS categoriaBanco,
+        ${esProempleo ? "b.alcance" : "NULL"} AS alcanceBanco,
+        ${esProempleo ? "p.estado_proyecto" : "N'Aprobado'"} AS estado_proyecto,
         r.Nom_region AS nombreRegion, ci.nom_ciu AS nombreCiudad, co.nom_com AS nombreComuna,
         i.nom_int AS nombreIntermediario, i.dig_int, e.nom_eje AS nombreEjecutor, e.dig_eje,
         res.rut_res AS res_rut, res.dig_res AS res_dig, res.nom_res AS res_nom, res.pat_res AS res_pat,
         res.mat_res AS res_mat, res.car_res AS res_car, res.tel_res AS res_tel, res.ema_res AS res_ema,
         res.origen AS res_origen
       FROM dbo.[${tabla}] p ${transaction ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+      ${esProempleo ? "LEFT JOIN dbo.banco_proyectos_proempleo b ON b.id = p.banco_pro" : ""}
       LEFT JOIN dbo.REGIONES r ON r.cod_region = p.reg_pro
       LEFT JOIN dbo.CIUDADES ci ON ci.cod_ciu = p.ciu_pro
       LEFT JOIN dbo.COMUNAS co ON co.cod_com = p.com_pro
