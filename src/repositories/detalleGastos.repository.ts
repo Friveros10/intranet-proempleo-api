@@ -39,7 +39,7 @@ const columnas = `corr_detren, mes_detren, ano_detren, fol_dec, fol_pro, mon_det
   che_detren, fac_detren, egr_detren, glo_detren, cod_region, corr_itemgas, est_detren`;
 
 export const detalleGastosRepository = {
-  async listar({ decreto, anio, mes, page }: ListarDetalleGastosQuery) {
+  async listar({ decreto, anio, mes, page }: ListarDetalleGastosQuery, region?: number) {
     const limit = 20;
     const rows = await sequelize.query<
       GastoListado & {
@@ -60,7 +60,7 @@ export const detalleGastosRepository = {
           CONVERT(CHAR(10), fecfac_detren, 23) fecfac_detren,
           ROW_NUMBER() OVER (ORDER BY corr_detren DESC, origen) fila
         FROM gastos WHERE fol_dec = :decreto AND ano_detren = :anio AND mes_detren = :mes
-          AND ISNULL(est_detren, '') <> 'ELIMINADO'
+          AND ISNULL(est_detren, '') <> 'ELIMINADO' AND (:region IS NULL OR cod_region = :region)
       ), totales AS (
         SELECT COUNT(*) total,
           CASE WHEN COUNT(*) = 0 THEN 1 ELSE (COUNT(*) - 1) / :limit + 1 END totalPages
@@ -77,7 +77,7 @@ export const detalleGastosRepository = {
     `,
       {
         type: QueryTypes.SELECT,
-        replacements: { decreto, anio, mes, page, limit },
+        replacements: { decreto, anio, mes, page, limit, region: region ?? null },
       },
     );
     const meta = rows[0];

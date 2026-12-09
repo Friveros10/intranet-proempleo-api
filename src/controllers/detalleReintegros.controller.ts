@@ -1,3 +1,4 @@
+import { regionAutorizada } from '../middlewares/alcanceRegional';
 import type { Request, Response } from 'express';
 import { detalleReintegrosService as service } from '../services/detalleReintegros.service';
 import { AppError } from '../utils/AppError';
@@ -19,16 +20,16 @@ function usuario(req: Request) {
 export const detalleReintegrosController = {
   async listar(req: Request, res: Response) {
     const { query } = listarReintegrosSchema.parse(req);
-    res.json(await service.listar(query));
+    res.json(await service.listar(query, await regionAutorizada(req, "FIN_GLOBAL")));
   },
   async buscarProyecto(req: Request, res: Response) {
     const { query } = proyectoReintegroSchema.parse(req);
-    res.json(await service.buscarProyecto(query.decreto, query.folio));
+    res.json(await service.buscarProyecto(query.decreto, query.folio, await regionAutorizada(req, "FIN_GLOBAL")));
   },
   async crear(req: Request, res: Response) {
     const { body } = crearReintegroSchema.parse(req);
     const usuarioId = usuario(req);
-    const { resultado, region } = await service.crear(body, usuarioId);
+    const { resultado, region } = await service.crear(body, usuarioId, await regionAutorizada(req, "FIN_GLOBAL"));
     registrarAuditoriaOpcional({
       ...auditoria, req, usuarioId, region, accion: 'REINTEGRO_CREADO', registroId: String(resultado.correlativo),
       detalle: `${ubicacion(body)}. Monto ${body.monto} CLP, comprobante de egreso ${valorAuditable(body.ordinario)}.`,

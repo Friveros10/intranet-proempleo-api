@@ -1,3 +1,4 @@
+import { verificarRegion } from '../middlewares/alcanceRegional';
 import { Transaction } from 'sequelize';
 import { sequelize } from '../database/sequelize';
 import { ordinariosRepository } from '../repositories/ordinarios.repository';
@@ -5,21 +6,27 @@ import { transferenciasRepository as repository } from '../repositories/transfer
 import { AppError } from '../utils/AppError';
 import type { EditarTransferenciaInput, FiltrosTransferencias, ListarTransferenciasQuery, RegistrarTransferenciaInput } from '../validations/transferencias.validation';
 
-async function buscarDecreto(decreto: string, transaction?: Transaction) {
+async function buscarDecreto(decreto: string, region?: number, transaction?: Transaction) {
   const [encontrado] = await repository.buscarDecreto(decreto, transaction);
   if (!encontrado) throw new AppError('Decreto no encontrado.', 404);
+  verificarRegion(region, encontrado.reg_dec);
   return encontrado;
 }
 
 export const transferenciasService = {
   buscarDecreto,
 
-  proyectos(decreto: string, filtros: FiltrosTransferencias) {
-    return repository.proyectos(decreto, filtros);
+  async proyectos(decreto: string, filtros: FiltrosTransferencias, region?: number) {
+    if (region !== undefined) await buscarDecreto(decreto, region);
+    return repository.proyectos(decreto, filtros, region);
   },
 
-  listar(ordinario: string, filtros: ListarTransferenciasQuery) {
-    return repository.realizadas(ordinario, filtros);
+  async listar(ordinario: string, filtros: ListarTransferenciasQuery, region?: number) {
+    if (region !== undefined) {
+      if (!filtros.decreto) throw new AppError("Indica un decreto de tu región.", 400);
+      await buscarDecreto(filtros.decreto, region);
+    }
+    return repository.realizadas(ordinario, filtros, region);
   },
 
   async actualizar(ordinario: string, id: number, data: EditarTransferenciaInput, usuario: string) {
@@ -41,7 +48,7 @@ export const transferenciasService = {
     });
   },
 
-  async registrar(ordinario: string, data: RegistrarTransferenciaInput, usuario: string) {
+  async registrar(ordinario: string, data: RegistrarTransferenciaInput, usuario: string, region?: number) {
     const { decreto, folio, monto } = data;
     return sequelize.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE }, async (transaction) => {
       if (!await repository.bloquearProyecto(folio, transaction)) {
@@ -49,10 +56,11 @@ export const transferenciasService = {
       }
       const oficio = await ordinariosRepository.obtener(ordinario, transaction);
       if (!oficio) throw new AppError('Ordinario no encontrado.', 404);
-      await buscarDecreto(decreto, transaction);
+      await buscarDecreto(decreto, region, transaction);
 
       const proyecto = await repository.obtenerProyecto(decreto, folio, transaction);
       if (!proyecto) throw new AppError('El proyecto no está asociado al decreto.', 404);
+      verificarRegion(region, proyecto.region);
       const abono = BigInt(monto);
       const saldo = BigInt(proyecto.saldo);
       if (abono > saldo) throw new AppError('El monto supera el saldo disponible del proyecto.', 409);

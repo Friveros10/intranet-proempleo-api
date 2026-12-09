@@ -4,7 +4,7 @@ import { proyectosService } from '../services/proyectos.service';
 import { AppError } from '../utils/AppError';
 
 export async function limitarRegionProyectos(req: Request, res: Response, next: () => void) {
-  if (req.user?.roles.some((rol) => ['ADMIN', 'MINISTERIO'].includes(rol))) return next();
+  if (req.user?.permisos?.includes("PRO_GLOBAL")) return next();
   const usuario = await usuarioSicapRepository.findByRut(Number(req.user?.sub));
   const region = Number(usuario?.reg_usu);
   if (!Number.isInteger(region) || region <= 0) throw new AppError('El usuario no tiene una región asignada', 403);

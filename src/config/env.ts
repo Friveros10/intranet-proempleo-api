@@ -15,7 +15,7 @@ export const env = {
 
   jwt: {
     secret: required('JWT_SECRET', 'dev_secret_change_me'),
-    expiresIn: process.env.JWT_EXPIRES_IN ?? '60m',
+    expiresIn: process.env.JWT_EXPIRES_IN ?? '75m',
     refreshSecret: required('JWT_REFRESH_SECRET', 'dev_refresh_secret_change_me'),
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '7d',
   },

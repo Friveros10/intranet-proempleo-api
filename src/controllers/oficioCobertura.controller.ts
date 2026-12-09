@@ -11,6 +11,8 @@ import {
 } from '../validations/oficioCobertura.validation';
 import { AppError } from '../utils/AppError';
 import { registrarAuditoriaOpcional } from '../utils/auditoriaOpcional';
+import { PERFIL_DELEGACION } from '../constants/permisos';
+import { regionAutorizada, verificarRegion } from '../middlewares/alcanceRegional';
 
 const modulo = 'OFICIO_COBERTURA';
 function usuario(req: Request) {
@@ -18,10 +20,16 @@ function usuario(req: Request) {
   return req.user.sub;
 }
 
+function regionDelegacion(req: Request) {
+  return req.user?.perfilId === PERFIL_DELEGACION
+    ? regionAutorizada(req)
+    : undefined;
+}
+
 export const oficioCoberturaController = {
   async listar(req: Request, res: Response) {
     const { query } = listarOrdinariosSchema.parse({ query: req.query });
-    res.json(await service.listar(query));
+    res.json(await service.listar(query, await regionDelegacion(req)));
   },
   async regiones(_req: Request, res: Response) {
     res.json(await service.regiones());
@@ -43,11 +51,12 @@ export const oficioCoberturaController = {
   },
   async buscarOrdinario(req: Request, res: Response) {
     const { params } = folioOficioSchema.parse({ params: req.params });
-    res.json(await service.buscarOrdinario(params.folio));
+    res.json(await service.buscarOrdinario(params.folio, await regionDelegacion(req)));
   },
   async crearOrdinario(req: Request, res: Response) {
     const { body } = crearOrdinarioSchema.parse({ body: req.body });
     const usuarioId = usuario(req);
+    verificarRegion(await regionDelegacion(req), body.cod_region);
     const ordinario = await service.crearOrdinario(body, usuarioId);
     registrarAuditoriaOpcional({
       req, usuarioId, modulo, accion: 'OFICIO_COBERTURA_ORDINARIO_CREADO', entidad: 'ORDOFICOB',
@@ -58,12 +67,12 @@ export const oficioCoberturaController = {
   },
   async coberturas(req: Request, res: Response) {
     const { params } = folioOficioSchema.parse({ params: req.params });
-    res.json((await service.buscarOrdinario(params.folio)).coberturas);
+    res.json((await service.buscarOrdinario(params.folio, await regionDelegacion(req))).coberturas);
   },
   async guardarCoberturas(req: Request, res: Response) {
     const { body } = guardarCoberturasSchema.parse({ body: req.body });
     const usuarioId = usuario(req);
-    const { coberturas, datosGuardados } = await service.guardarCoberturas(body);
+    const { coberturas, datosGuardados } = await service.guardarCoberturas(body, await regionDelegacion(req));
     const { periodo, periodoAgregado, folio, region } = datosGuardados;
     const comunas = new Map(coberturas.map((cobertura) => [cobertura.cod_com, cobertura.nom_com]));
     const agregadas = body.coberturas.map(({ cod_com, cod_ciu, jor_ofi, ben_ofi }) =>

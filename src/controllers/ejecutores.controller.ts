@@ -1,3 +1,4 @@
+import { regionAutorizada, verificarRegion } from '../middlewares/alcanceRegional';
 import { Request, Response } from 'express';
 import { ejecutoresService as service } from '../services/ejecutores.service';
 import {
@@ -25,26 +26,33 @@ function usuario(req: Request) {
 export const ejecutoresController = {
   async listar(req: Request, res: Response) {
     const { query } = listarEjecutoresSchema.parse({ query: req.query });
-    res.json(await service.listar(query));
+    const region = await regionAutorizada(req, 'MAE_GLOBAL');
+    res.json(await service.listar({ ...query, region: region ?? query.region }));
   },
-  async regiones(_req: Request, res: Response) {
-    res.json(await service.regiones());
+  async regiones(req: Request, res: Response) {
+    const region = await regionAutorizada(req, 'MAE_GLOBAL');
+    const regiones = await service.regiones();
+    res.json(region === undefined ? regiones : regiones.filter((fila) => fila.cod_region === region));
   },
   async ciudades(req: Request, res: Response) {
     const { query } = ciudadesSchema.parse({ query: req.query });
+    verificarRegion(await regionAutorizada(req, 'MAE_GLOBAL'), query.region);
     res.json(await service.ciudades(query.region));
   },
   async comunas(req: Request, res: Response) {
     const { query } = comunasSchema.parse({ query: req.query });
-    res.json(await service.comunas(query));
+    const region = await regionAutorizada(req, 'MAE_GLOBAL');
+    res.json(await service.comunas({ ...query, region: region ?? query.region }));
   },
   async responsables(req: Request, res: Response) {
     const { query } = responsablesPorRegionSchema.parse({ query: req.query });
+    verificarRegion(await regionAutorizada(req, 'MAE_GLOBAL'), query.region);
     res.json(await service.responsablesPorRegion(query.region));
   },
   async crearResponsable(req: Request, res: Response) {
     const { body } = guardarResponsableSchema.parse({ body: req.body });
     const usuarioId = usuario(req);
+    verificarRegion(await regionAutorizada(req, 'MAE_GLOBAL'), body.reg_res);
     const responsable = await service.crearResponsable(body, usuarioId);
     registrarAuditoriaOpcional({
       req, usuarioId, modulo, entidad: 'RESPONSABLES',
@@ -56,11 +64,14 @@ export const ejecutoresController = {
   },
   async obtener(req: Request, res: Response) {
     const { params, query } = obtenerEjecutorSchema.parse({ params: req.params, query: req.query });
-    res.json(await service.obtener(params.rut, query.origen));
+    const registro = await service.obtener(params.rut, query.origen);
+    verificarRegion(await regionAutorizada(req, 'MAE_GLOBAL'), registro.reg_eje);
+    res.json(registro);
   },
   async crear(req: Request, res: Response) {
     const { body } = guardarEjecutorSchema.parse({ body: req.body });
     const usuarioId = usuario(req);
+    verificarRegion(await regionAutorizada(req, 'MAE_GLOBAL'), body.reg_eje);
     const ejecutor = await service.crear(body, usuarioId);
     registrarAuditoriaOpcional({
       req, usuarioId, modulo, entidad: 'EJECUTORES',
@@ -72,6 +83,11 @@ export const ejecutoresController = {
   async actualizar(req: Request, res: Response) {
     const { body } = guardarEjecutorSchema.parse({ body: req.body });
     const usuarioId = usuario(req);
+    const region = await regionAutorizada(req, 'MAE_GLOBAL');
+    if (region !== undefined) {
+      verificarRegion(region, body.reg_eje);
+      verificarRegion(region, (await service.obtener(Number(req.params.rut), 'proempleo')).reg_eje);
+    }
     const { anterior, actualizado } = await service.actualizar(Number(req.params.rut), body, usuarioId);
     const cambios = diferenciasAuditables(anterior, actualizado, [
       ['dir_eje', 'Dirección'], ['tel_eje', 'Teléfono'], ['rut_res', 'RUT del responsable'],

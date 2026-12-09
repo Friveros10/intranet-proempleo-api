@@ -109,7 +109,7 @@ export const documentoAuditoriaController = {
         if (code !== "ECONNABORTED" && syscall !== "write") next(error);
         return;
       }
-      if (puedeVerTodasRegionesAuditoria(req.user!.roles)) {
+      if (puedeVerTodasRegionesAuditoria(req.user!.permisos)) {
         registrarAuditoriaOpcional({
           req, usuarioId: Number(req.user!.sub),
           accion: "DOCUMENTO_REVISADO", modulo: "DOCUMENTOS_AUDITORIA",

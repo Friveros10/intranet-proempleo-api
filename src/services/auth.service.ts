@@ -15,7 +15,6 @@ import {
 import { RolSicapModel } from "../models/RolSicap.model";
 import { loginAttemptsTracker } from "../utils/loginAttempts";
 import { logger } from "../utils/logger";
-import { esCorrRolValido } from "../constants/roles";
 
 export interface LoginResult {
   usuario: UsuarioSicapSafe;
@@ -63,9 +62,7 @@ export const authService = {
 
     loginAttemptsTracker.resetear(rutUsu);
 
-    // Solo los perfiles habilitados actualmente pueden iniciar sesión (identificados por
-    // corr_rol); cualquier otro rol legacy se trata como si el usuario no existiera.
-    if (!esCorrRolValido(usuario.corr_rol)) {
+    if (usuario.rol?.est_rol !== 'ACTIVO') {
       throw new AppError("El usuario no existe", 404);
     }
 
@@ -104,7 +101,7 @@ export const authService = {
     }
 
     const usuario = await usuarioSicapRepository.findByRut(Number(payload.sub));
-    if (!usuario || usuario.est_usu !== "ACTIVO") {
+    if (!usuario || usuario.est_usu !== "ACTIVO" || usuario.rol?.est_rol !== "ACTIVO") {
       throw new AppError("Sesión inválida", 401);
     }
 
@@ -127,8 +124,8 @@ export const authService = {
     permisos: string[];
   }> {
     const usuario = await usuarioSicapRepository.findByRut(Number(usuarioId));
-    if (!usuario) {
-      throw new AppError("Usuario no encontrado", 404);
+    if (!usuario || usuario.est_usu !== "ACTIVO" || usuario.rol?.est_rol !== "ACTIVO") {
+      throw new AppError("Sesión inválida", 401);
     }
     const roles = rolesDe(usuario);
     const permisos = await usuarioSicapRepository.getPermisosDeUsuario(

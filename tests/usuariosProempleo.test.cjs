@@ -99,7 +99,7 @@ test('login, listados y perfil consultan tabla nueva con asociaciones existentes
   const query = mock.method(sequelize, 'query', async (_sql, options) => options.plain ? null : []);
   await repository.findByLogin('login-test');
   await repository.findByRut(12345678);
-  await repository.findAllPerfilesValidos();
+  await repository.listar();
   for (const call of query.mock.calls) {
     const sql = call.arguments[0];
     assert.match(sql, /\[dbo\]\.\[users_proempleo\]/);
@@ -121,7 +121,7 @@ test('usuarios se paginan de 20 en 20 por region descendente con desempate estab
   assert.equal(options.offset, 20);
   assert.deepEqual(options.order, [['reg_usu', 'DESC'], ['nom_usu', 'ASC'], ['rut_usu', 'ASC']]);
   assert.deepEqual(options.where, count.mock.calls[0].arguments[0].where);
-  assert.equal(options.where.corr_rol[require('sequelize').Op.in].length, 3);
+  assert.equal(options.where, undefined);
 });
 
 test('usuarios ajusta paginas fuera de rango y admite una lista vacia', async () => {
@@ -194,7 +194,7 @@ test('validaciones rechazan valores que exceden varchar(50)', () => {
 
 test('login generado respeta 50 caracteres incluso con sufijo por colision', async () => {
   mock.method(repository, 'findByRut', async () => null);
-  mock.method(RolSicapModel, 'findByPk', async () => ({ corr_rol: 100 }));
+  mock.method(RolSicapModel, 'findByPk', async () => ({ corr_rol: 100, est_rol: "ACTIVO" }));
   let checks = 0;
   const exists = mock.method(repository, 'existeLogin', async () => ++checks === 1);
   const create = mock.method(repository, 'crear', async () => {});
@@ -222,13 +222,14 @@ test('crear usuario exige correo valido, recorta espacios y respeta el limite de
   assert.equal(schemas.crearUsuarioSchema.safeParse({ body: { ...body, ema_usu: `a${email}` } }).success, false);
 });
 
-test('perfil rechaza cualquier cambio de correo y permite actualizar los otros datos', () => {
+test('perfil valida los datos y acepta un correo válido para el registro inicial', () => {
   const body = { dir_usu: 'Direccion', ciu_usu: 1, com_usu: 2 };
   assert.deepEqual(schemas.actualizarDatosPersonalesSchema.parse({ body }).body, body);
-  for (const ema_usu of ['nuevo@example.com', '', null]) {
+  assert.equal(schemas.actualizarDatosPersonalesSchema.parse({ body: { ...body, ema_usu: 'nuevo@example.com' } }).body.ema_usu, 'nuevo@example.com');
+  for (const ema_usu of ['correo-invalido', '', null]) {
     const result = schemas.actualizarDatosPersonalesSchema.safeParse({ body: { ...body, ema_usu } });
     assert.equal(result.success, false);
-    assert.match(result.error.issues[0].message, /no se puede modificar/);
+    assert.equal(result.error.issues[0].path.at(-1), 'ema_usu');
   }
 });
 
@@ -242,7 +243,8 @@ test('actualizar perfil conserva el correo existente y actualiza direccion, ciud
     user.set(data);
     return [1];
   });
-  const result = await service.actualizarPerfil(12345678, { dir_usu: 'Direccion', ciu_usu: 1, com_usu: 2 });
+  await assert.rejects(service.actualizarPerfil(12345678, { ema_usu: 'nuevo@example.com' }), { statusCode: 409 });
+  const { actualizado: result } = await service.actualizarPerfil(12345678, { dir_usu: 'Direccion', ciu_usu: 1, com_usu: 2 });
   assert.equal(result.ema_usu, 'original@example.com');
   assert.equal(result.dir_usu, 'Direccion');
   assert.equal(result.ciu_usu, 1);

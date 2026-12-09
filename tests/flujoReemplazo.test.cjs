@@ -99,7 +99,7 @@ test('A mantiene tres candidatos; B exige uno para reemplazo y cobertura', () =>
 test('selector usa solo la region persistida del usuario; ausencia y cero seleccionan A', async () => {
   contexto(10);
   const config = mock.method(repo, 'configuracion', async () => null);
-  assert.deepEqual(await service.actual(1), { idRegion: 10, status: 0 });
+  assert.deepEqual(await service.actual(1), { idRegion: 10, status: 0, fechaDesde: 20, fechaHasta: 28 });
   config.mock.mockImplementation(async () => ({ idRegion: 10, status: 0 }));
   assert.equal((await service.actual(1)).status, 0);
   config.mock.mockImplementation(async () => ({ idRegion: 10, status: 1 }));
@@ -110,7 +110,7 @@ test('selector usa solo la region persistida del usuario; ausencia y cero selecc
 test('usuario sin region no consulta configuracion ni habilita B', async () => {
   contexto(null);
   const config = mock.method(repo, 'configuracion', async () => { throw new Error('No debe consultar'); });
-  assert.deepEqual(await service.actual(1), { idRegion: null, status: 0 });
+  assert.deepEqual(await service.actual(1), { idRegion: null, status: 0, fechaDesde: 20, fechaHasta: 28 });
   assert.equal(config.mock.calls.length, 0);
 });
 
@@ -122,7 +122,7 @@ test('configuracion lista solamente regiones activas y rechaza otras regiones y 
   mock.method(repo, 'configuraciones', async () => [
     { idRegion: 10, status: 1 }, { idRegion: 13, status: 1 },
   ]);
-  const guardar = mock.method(repo, 'configurar', async (idRegion, status) => ({ idRegion, status }));
+  const guardar = mock.method(repo, 'configurar', async (idRegion, status) => ({ anterior: { status: 1 }, resultado: { idRegion, status } }));
   const listado = await service.configuraciones();
   assert.deepEqual(listado.map(({ idRegion, status }) => ({ idRegion, status })), [
     { idRegion: 10, status: 1 }, { idRegion: 8, status: 0 },
@@ -221,13 +221,13 @@ test('listado aplica region real, oculta checklist regional y conserva acceso al
   const listado = mock.method(repo, 'listar', async () => [row()]);
   const obtener = mock.method(repo, 'obtener', async () => row());
   const selector = mock.method(repo, 'configuracion', async () => { throw new Error('No consultar selector en historicos'); });
-  const resultado = await service.listar({ region: 8 }, 1, ['INTENDENCIA']);
+  const resultado = await service.listar({ region: 8 }, 1, ['REM_VERREG']);
   assert.equal(listado.mock.calls[0].arguments[0].region, 10);
   assert.equal('criterio_1' in resultado[0], false);
   assert.equal('ponderacion' in resultado[0], false);
-  assert.equal((await service.obtener(7, 1, ['ADMIN'])).id, 7);
+  assert.equal((await service.obtener(7, 1, ['REM_VERALL', 'REM_CHECK'])).id, 7);
   obtener.mock.mockImplementation(async () => ({ ...row(), proyecto: { reg_pro: 8 } }));
-  await assert.rejects(service.obtener(7, 1, ['INTENDENCIA']), /No tiene acceso/);
+  await assert.rejects(service.obtener(7, 1, ['REM_VERREG']), /No tiene acceso/);
   assert.equal(selector.mock.calls.length, 0);
 });
 
@@ -245,7 +245,7 @@ test('checklist bloquea solicitudes pendientes, en revisión y rechazadas sin es
 
 test('checklist individual exige documentos aprobados y aprueba la solicitud al guardar', async () => {
   contexto();
-  const obtener = mock.method(repo, 'obtener', async () => row());
+  const obtener = mock.method(repo, 'obtener', async () => ({ ...row(), status: 'revisado' }));
   const documentos = mock.method(repo, 'documentos', async () => [
     { get: () => ({ status: 'pendiente' }) },
   ]);
@@ -258,24 +258,26 @@ test('checklist individual exige documentos aprobados y aprueba la solicitud al 
     DOCUMENTOS_REEMPLAZO.map(() => ({ get: () => ({ status: 'aprobado' }) })));
   await service.checklist({ candidatos: [candidato] }, 1, req);
   const guardado = actualizar.mock.calls[0].arguments[1];
-  assert.equal(guardado.criterio_2, 100);
+  assert.equal(guardado.criterio_1, 100);
   assert.equal(guardado.status, 'aprobado');
   assert.equal(guardado.comentarioRechazo, null);
   assert.ok(guardado.fechaAprobacionReemplazo);
   obtener.mock.mockImplementation(async () => ({ ...row(), status: 'aprobado' }));
   await assert.rejects(service.checklist({ candidatos: [candidato] }, 1, req), /ya está resuelta/);
-  assert.equal(statusBeneficiario.mock.calls.length, 0);
+  assert.deepEqual(statusBeneficiario.mock.calls[0].arguments.slice(0, 3), [12345678, 1, '1']);
   await assert.rejects(service.checklist({ candidatos: [candidato, { ...candidato, id: 8 }] }, 1, req), /una sola solicitud/);
 });
 
 test('rechazo de emergencia admite solicitud individual aprobada y exige comentario; flujo A no cambia', async () => {
   contexto();
   const obtener = mock.method(repo, 'obtener', async () => ({ ...row(), status: 'aprobado' }));
+  const beneficiario = mock.method(beneficiarios, 'actualizarStatusPorResultadoReemplazo', async () => 0);
   const actualizar = mock.method(repo, 'actualizar', async () => [1]);
   await assert.rejects(service.estado(7, 'rechazado', undefined, 1, req), /motivo del rechazo/);
   await service.estado(7, 'rechazado', 'Revisión de emergencia', 1, req);
   assert.equal(actualizar.mock.calls[0].arguments[1].status, 'rechazado');
   assert.equal(actualizar.mock.calls[0].arguments[1].comentarioRechazo, 'Revisión de emergencia');
+  assert.deepEqual(beneficiario.mock.calls[0].arguments.slice(0, 3), [12345678, 0, '1']);
   assert.ok(actualizar.mock.calls[0].arguments[1].fechaAprobacionReemplazo);
 
   obtener.mock.mockImplementation(async () => ({
@@ -285,7 +287,7 @@ test('rechazo de emergencia admite solicitud individual aprobada y exige comenta
   assert.equal(actualizar.mock.calls.length, 1);
 });
 
-test('aprobacion individual exige documentos aprobados y checklist; no muta beneficiarios compartidos', async () => {
+test('aprobacion individual exige documentos y checklist y activa al beneficiario entrante', async () => {
   contexto();
   const obtener = mock.method(repo, 'obtener', async () => row());
   const docs = mock.method(repo, 'documentos', async () => []);
@@ -297,7 +299,7 @@ test('aprobacion individual exige documentos aprobados y checklist; no muta bene
   obtener.mock.mockImplementation(async () => ({ ...row(), ponderacion: 250, status: 'revisado' }));
   await service.estado(7, 'aprobado', undefined, 1, req);
   assert.equal(actualizar.mock.calls[0].arguments[1].status, 'aprobado');
-  assert.equal(statusBeneficiario.mock.calls.length, 0);
+  assert.deepEqual(statusBeneficiario.mock.calls[0].arguments.slice(0, 3), [12345678, 1, '1']);
   obtener.mock.mockImplementation(async () => ({ ...row(), status: 'aprobado' }));
   await assert.rejects(service.estado(7, 'enRevision', undefined, 1, req), /ya está resuelta/);
 });
@@ -374,7 +376,7 @@ test('API restringe configuracion a ADMIN y consulta actual a usuarios con permi
   mock.method(auth, 'requireAuth', (req, _res, next) => {
     const rol = req.headers['x-test-role'];
     if (!rol) return next(Object.assign(new Error('No autenticado'), { statusCode: 401 }));
-    req.user = { sub: '1', roles: [rol] };
+    req.user = { sub: '1', permisos: rol === 'ADMIN' ? ['CFG_FLUJO', 'CFG_EDIT', 'REM_CREAR'] : ['REM_VERREG'] };
     next();
   });
   mock.method(usuarios, 'getPermisosDeUsuario', async () => ['REM_CREAR']);

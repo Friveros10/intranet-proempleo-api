@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../middlewares/auth.middleware";
-import { requireRoles } from "../middlewares/rbac.middleware";
+import { requirePermisos } from "../middlewares/rbac.middleware";
 import { bancoProyectosRepository as repository, type DatosBancoProyecto } from "../repositories/bancoProyectos.repository";
 import { AppError } from "../utils/AppError";
 import { asyncHandler } from "../utils/asyncHandler";
@@ -22,13 +22,13 @@ const camposAuditables: CamposAuditables<DatosBancoProyecto> = [
   ["alcance", "Alcance"],
 ];
 
-router.use(requireAuth, requireRoles("ADMIN", "MINISTERIO"));
+router.use(requireAuth);
 
-router.get("/", asyncHandler(async (_req, res) => {
+router.get("/", requirePermisos("BAN_VER"), asyncHandler(async (_req, res) => {
   res.json(await repository.listar());
 }));
 
-router.post("/", asyncHandler(async (req, res) => {
+router.post("/", requirePermisos("BAN_CREAR"), asyncHandler(async (req, res) => {
   const registro = await repository.crear(formulario.parse(req.body));
   const detalle = camposAuditables.map(([campo, nombre]) => `${nombre} ${valorAuditable(registro[campo])}`).join(" · ");
   registrarAuditoriaOpcional({
@@ -38,7 +38,7 @@ router.post("/", asyncHandler(async (req, res) => {
   res.status(201).json(registro);
 }));
 
-router.put("/:id", asyncHandler(async (req, res) => {
+router.put("/:id", requirePermisos("BAN_EDIT"), asyncHandler(async (req, res) => {
   const { id } = parametros.parse(req.params);
   const registro = await repository.actualizar(id, formulario.parse(req.body));
   if (!registro) throw new AppError("Entrada del banco de proyectos no encontrada", 404);
@@ -52,7 +52,7 @@ router.put("/:id", asyncHandler(async (req, res) => {
   res.json(actual);
 }));
 
-router.delete("/:id", requireRoles("ADMIN"), asyncHandler(async (req, res) => {
+router.delete("/:id", requirePermisos("BAN_ELIM"), asyncHandler(async (req, res) => {
   const { id } = parametros.parse(req.params);
   const registro = await repository.eliminar(id);
   if (!registro) throw new AppError("Entrada del banco de proyectos no encontrada", 404);

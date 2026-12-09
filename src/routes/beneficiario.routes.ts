@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { beneficiarioController } from "../controllers/beneficiario.controller";
 import { requireAuth } from "../middlewares/auth.middleware";
-import { requirePermisos, requireRoles } from "../middlewares/rbac.middleware";
+import { requirePermisos } from "../middlewares/rbac.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import {
   completarFichaBeneficiarioSchema,
@@ -34,26 +34,24 @@ router.put(
 );
 router.delete(
   "/:rut",
-  requireRoles("ADMIN", "MINISTERIO"),
+  requirePermisos("BEN_ELIM"),
   asyncHandler(beneficiarioController.eliminar),
 );
 router.get(
   "/catalogos/regiones",
-  requirePermisos("BEN_VERALL", "BEN_VERCOM", "BEN_CREAR"),
+  requirePermisos("BEN_VERALL", "BEN_VERCOM", "BEN_CREAR", "USR_CREAR"),
   asyncHandler(beneficiarioController.listarRegiones),
 );
 router.get(
   "/catalogos/ciudades",
-  requirePermisos("BEN_VERALL", "BEN_VERCOM", "BEN_CREAR"),
   asyncHandler(beneficiarioController.listarCiudades),
 );
 router.get(
   "/catalogos/comunas",
-  requirePermisos("BEN_VERALL", "BEN_VERCOM", "BEN_CREAR"),
   asyncHandler(beneficiarioController.listarComunas),
 );
-router.get("/:rut/ficha", asyncHandler(beneficiarioController.ficha));
-router.get("/:rut/activo", asyncHandler(beneficiarioController.activo));
+router.get("/:rut/ficha", requirePermisos("REM_CREAR", "BEN_VERALL", "BEN_VERCOM"), asyncHandler(beneficiarioController.ficha));
+router.get("/:rut/activo", requirePermisos("REM_CREAR", "BEN_VERALL", "BEN_VERCOM"), asyncHandler(beneficiarioController.activo));
 router.get(
   "/:rut",
   requirePermisos("BEN_VERALL", "BEN_VERCOM"),

@@ -1,3 +1,5 @@
+import { verificarRegion } from '../middlewares/alcanceRegional';
+import { transferenciasService } from './transferencias.service';
 import { Transaction } from "sequelize";
 import { sequelize } from "../database/sequelize";
 import { detalleGastosRepository as repository } from "../repositories/detalleGastos.repository";
@@ -13,7 +15,9 @@ async function buscarProyecto(
   decreto: string,
   folio: number,
   transaction?: Transaction,
+  region?: number,
 ) {
+  if (region !== undefined) await transferenciasService.buscarDecreto(decreto, region, transaction);
   const proyecto = await repository.buscarProyecto(decreto, folio, transaction);
   if (!proyecto)
     throw new AppError(
@@ -22,6 +26,7 @@ async function buscarProyecto(
     );
   if (!proyecto.region || proyecto.region < 0)
     throw new AppError("El proyecto no tiene una región registrada.", 409);
+  verificarRegion(region, proyecto.region);
   const items = await repository.items(proyecto, transaction);
   return { proyecto, items };
 }
@@ -53,17 +58,18 @@ async function cambiarGasto(id: number, data: EditarDetalleGastoInput | null, us
 
 export const detalleGastosService = {
   cambiarGasto,
-  async buscarProyecto(decreto: string, folio: number) {
-    const { proyecto, items } = await buscarProyecto(decreto, folio);
+  async buscarProyecto(decreto: string, folio: number, region?: number) {
+    const { proyecto, items } = await buscarProyecto(decreto, folio, undefined, region);
     const { marco, origen, ...datos } = proyecto;
     return { ...datos, items: items.map(({ id, nombre, saldo }) => ({ id, nombre, saldo })) };
   },
 
-  listar(query: ListarDetalleGastosQuery) {
-    return repository.listar(query);
+  async listar(query: ListarDetalleGastosQuery, region?: number) {
+    if (region !== undefined) await transferenciasService.buscarDecreto(query.decreto, region);
+    return repository.listar(query, region);
   },
 
-  crear(data: CrearDetalleGastoInput, usuario: string) {
+  crear(data: CrearDetalleGastoInput, usuario: string, region?: number) {
     return sequelize.transaction(
       { isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE },
       async (transaction) => {
@@ -74,6 +80,7 @@ export const detalleGastosService = {
           data.decreto,
           data.folio,
           transaction,
+          region,
         );
         const item = items.find(({ id }) => id === data.item);
         if (!item || BigInt(data.monto) > BigInt(item.saldo)) {

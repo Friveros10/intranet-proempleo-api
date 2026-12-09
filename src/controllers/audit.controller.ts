@@ -9,12 +9,12 @@ export const auditController = {
   },
 
   async listarNotificaciones(req: Request, res: Response): Promise<void> {
-    const notificaciones = await auditService.listarNotificaciones(req.user!.sub, req.user!.roles);
+    const notificaciones = await auditService.listarNotificaciones(req.user!.sub, req.user!.perfilId);
     res.status(200).json(notificaciones);
   },
 
   async marcarNotificacionesVistas(req: Request, res: Response): Promise<void> {
-    const resultado = await auditService.marcarNotificacionesVistas(req.user!.sub, req.user!.roles);
+    const resultado = await auditService.marcarNotificacionesVistas(req.user!.sub, req.user!.perfilId);
     res.status(200).json(resultado);
   },
 };

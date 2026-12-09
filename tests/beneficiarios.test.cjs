@@ -227,7 +227,7 @@ test('consulta por RUT mantiene lectura de historicos sin campos retirados', asy
 
 test('eliminacion y edicion historicas fallan sin escribir ni auditar exito', async () => {
   historico();
-  mock.method(repository, 'findListadoByRut', async () => ({ rut_ben: rut, origen: 'historico' }));
+  mock.method(sequelize, 'transaction', async (callback) => callback({}));
   mock.method(usuarios, 'getPermisosDeUsuario', async () => ['BEN_COMPF']);
   const legacyUpdate = mock.method(legacy, 'update', async () => assert.fail('Escritura historica'));
   const newUpdate = mock.method(proempleo, 'update', async () => assert.fail('Escritura inesperada'));
@@ -240,8 +240,10 @@ test('eliminacion y edicion historicas fallan sin escribir ni auditar exito', as
 });
 
 test('completar ficha exige BEN_COMPF y no acepta permisos anteriores', async () => {
-  const permissions = mock.method(usuarios, 'getPermisosDeUsuario', async () => ['BEN_CREAR', 'REM_CREAR']);
-  const lookup = mock.method(repository, 'findByRut', async () => ({ rut_ben: rut }));
+  const tx = {};
+  mock.method(sequelize, 'transaction', async (callback) => callback(tx));
+  const permissions = mock.method(usuarios, 'getPermisosDeUsuario', async () => ['BEN_CREAR']);
+  const lookup = mock.method(repository, 'findProempleoEditable', async () => ({ rut_ben: rut }));
   const update = mock.method(repository, 'completarFicha', async () => {});
   const log = mock.method(audit, 'registrar', async () => {});
   const detail = mock.method(repository, 'findListadoByRut', async () => ({ rut_ben: rut }));
@@ -251,20 +253,19 @@ test('completar ficha exige BEN_COMPF y no acepta permisos anteriores', async ()
   assert.equal(log.mock.callCount(), 0);
   permissions.mock.mockImplementation(async () => ['BEN_COMPF']);
   assert.equal((await service.completarFicha('12345678-5', ficha, 1, {})).rut_ben, rut);
-  assert.deepEqual(update.mock.calls[0].arguments, [rut, ficha, '1']);
+  assert.deepEqual(update.mock.calls[0].arguments, [rut, ficha, '1', tx]);
   assert.equal(log.mock.calls[0].arguments[0].accion, 'BENEFICIARIO_FICHA_COMPLETADA');
   assert.equal(detail.mock.callCount(), 1);
 });
 
-test('endpoint completar ficha valida BEN_COMPF para los tres perfiles', async () => {
+test('endpoint completar ficha usa los permisos asignados al perfil', async () => {
   const express = require('express');
   const auth = require('../src/middlewares/auth.middleware');
-  let roles = ['INTENDENCIA'];
+  let permisos = ['BEN_CREAR', 'REM_CREAR'];
   mock.method(auth, 'requireAuth', (req, _res, next) => {
-    req.user = { sub: '1', roles };
+    req.user = { sub: '1', permisos };
     next();
   });
-  const permissions = mock.method(usuarios, 'getPermisosDeUsuario', async () => ['BEN_CREAR', 'REM_CREAR']);
   const complete = mock.method(service, 'completarFicha', async () => ({ rut_ben: rut }));
   const app = express();
   app.use(express.json());
@@ -280,12 +281,9 @@ test('endpoint completar ficha valida BEN_COMPF para los tres perfiles', async (
     const send = () => fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ficha) });
     assert.equal((await send()).status, 403);
     assert.equal(complete.mock.callCount(), 0);
-    permissions.mock.mockImplementation(async () => ['BEN_COMPF']);
-    for (const rol of ['ADMIN', 'MINISTERIO', 'INTENDENCIA']) {
-      roles = [rol];
-      assert.equal((await send()).status, 200);
-    }
-    assert.equal(complete.mock.callCount(), 3);
+    permisos = ['BEN_COMPF'];
+    assert.equal((await send()).status, 200);
+    assert.equal(complete.mock.callCount(), 1);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
@@ -330,8 +328,10 @@ test('seeder no duplica permisos ni asignaciones existentes', async () => {
 test('RUT inexistente falla explicitamente al intentar escribir', async () => {
   mock.method(proempleo, 'findOne', async () => null);
   mock.method(legacy, 'findByPk', async () => null);
-  await assert.rejects(repository.eliminar(rut, '1'), { statusCode: 404 });
-  await assert.rejects(repository.completarFicha(rut, ficha, '1'), { statusCode: 404 });
+  mock.method(sequelize, 'transaction', async (callback) => callback({}));
+  mock.method(usuarios, 'getPermisosDeUsuario', async () => ['BEN_COMPF']);
+  await assert.rejects(service.eliminar('12345678-5', 1, {}), { statusCode: 404 });
+  await assert.rejects(service.completarFicha('12345678-5', ficha, 1, {}), { statusCode: 404 });
 });
 
 test('edicion y eliminacion de ProEmpleo escriben exclusivamente en tabla propia', async () => {
@@ -392,7 +392,7 @@ test('ProEmpleo eliminado no permite editar ni usa fallback historico', async ()
   mock.method(proempleo, 'findOne', async () => proempleo.build({ rutBeneficiario: rut, status: -1 }));
   const oldRead = mock.method(legacy, 'findByPk', async () => assert.fail('Fallback historico'));
   const update = mock.method(proempleo, 'update', async () => [0]);
-  await assert.rejects(repository.completarFicha(rut, ficha, '1'), { statusCode: 409 });
+  await assert.rejects(repository.findProempleoEditable(rut, {}), { statusCode: 409 });
   assert.equal(update.mock.callCount(), 0);
   assert.equal(await repository.eliminar(rut, '1'), 0);
   assert.equal(oldRead.mock.callCount(), 0);
@@ -447,6 +447,7 @@ test('alta de reemplazo escribe exclusivamente en beneficiarios_proempleo', asyn
     usu_cre: '99',
     fec_cre: new Date(),
     statusFicha: 1,
+    status: 1,
   });
   const data = create.mock.calls[0].arguments[0];
   assert.equal(data.rutBeneficiario, rut);

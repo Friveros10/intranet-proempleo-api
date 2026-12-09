@@ -4,7 +4,7 @@ import { AppError } from '../utils/AppError';
 import { usuarioSicapRepository } from '../repositories/sicap/usuarioSicap.repository';
 import { puedeAccederAuditoria, puedeVerTodasRegionesAuditoria } from '../constants/documentosAuditoria';
 import { requireAuth } from '../middlewares/auth.middleware';
-import { requireRoles } from '../middlewares/rbac.middleware';
+import { requirePermisos } from '../middlewares/rbac.middleware';
 import { validate } from '../middlewares/validate.middleware';
 import { asyncHandler } from '../utils/asyncHandler';
 import { uploadAuditoria } from '../utils/archivosAuditoria';
@@ -20,7 +20,7 @@ const router = Router();
 
 const requireAccesoAuditoria: RequestHandler = async (req, _res, next) => {
   try {
-    const roles = req.user!.roles;
+    const roles = req.user!.permisos;
     if (puedeVerTodasRegionesAuditoria(roles)) return next();
     const usuario = await usuarioSicapRepository.findByRut(Number(req.user!.sub));
     if (!puedeAccederAuditoria(roles, usuario?.reg_usu)) {
@@ -32,21 +32,21 @@ const requireAccesoAuditoria: RequestHandler = async (req, _res, next) => {
   }
 };
 
-router.use(requireAuth, requireRoles('INTENDENCIA', 'ADMIN', 'MINISTERIO'), requireAccesoAuditoria);
+router.use(requireAuth, requirePermisos("AUD_VER", "AUD_GLOBAL"), requireAccesoAuditoria);
 router.get('/catalogos', asyncHandler(controller.catalogos));
 router.get('/', validate(listarDocumentoAuditoriaSchema), asyncHandler(controller.listar));
-router.post('/', requireRoles('INTENDENCIA'), uploadAuditoria.fields([
+router.post('/', requirePermisos("AUD_CARGA"), uploadAuditoria.fields([
   { name: 'certCotizaciones', maxCount: 1 }, { name: 'liquidacion', maxCount: 1 },
 ]), validate(crearDocumentoAuditoriaSchema), asyncHandler(controller.crear));
-router.patch('/:id/documentos/:tipo/estado', requireRoles('ADMIN', 'MINISTERIO'),
+router.patch('/:id/documentos/:tipo/estado', requirePermisos("AUD_REV"),
   validate(estadoDocumentoAuditoriaSchema), asyncHandler(controller.estado));
-router.patch('/:id/documentos', requireRoles('INTENDENCIA'),
+router.patch('/:id/documentos', requirePermisos("AUD_CARGA"),
   uploadAuditoria.fields([
     { name: 'certCotizaciones', maxCount: 1 }, { name: 'liquidacion', maxCount: 1 },
   ]), validate(guardarDocumentosAuditoriaSchema), asyncHandler(controller.guardarDocumentos));
-router.patch('/:id/documentos/:tipo/estadoUpload', requireRoles('INTENDENCIA'),
+router.patch('/:id/documentos/:tipo/estadoUpload', requirePermisos("AUD_CARGA"),
   validate(estadoUploadDocumentoAuditoriaSchema), asyncHandler(controller.estadoUpload));
-router.patch('/:id/documentos/:tipo/archivo', requireRoles('INTENDENCIA'),
+router.patch('/:id/documentos/:tipo/archivo', requirePermisos("AUD_CARGA"),
   validate(documentoAuditoriaParamsSchema), uploadAuditoria.single('archivo'),
   asyncHandler(controller.reemplazar));
 router.get('/:id/documentos/:tipo/:filename', validate(documentoAuditoriaParamsSchema),

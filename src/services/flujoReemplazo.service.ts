@@ -40,9 +40,9 @@ async function contexto(rut: number) {
 
 type Solicitud = NonNullable<Awaited<ReturnType<typeof repository.obtener>>>;
 
-function visible(row: Solicitud, roles: string[]) {
+function visible(row: Solicitud, permisos: string[]) {
   const data: Partial<Solicitud> = { ...row };
-  if (!puedeGestionarChecklist(roles)) {
+  if (!puedeGestionarChecklist(permisos)) {
     for (const campo of CAMPOS_CHECKLIST_REEMPLAZO) delete data[campo];
   }
   return data;
@@ -136,15 +136,15 @@ export const flujoReemplazoService = {
     const dia = new Date().getDate();
     return dia >= config.fechaDesde && dia <= config.fechaHasta;
   },
-  async listar(filtros: ReemplazoFiltros, rut: number, roles: string[]) {
+  async listar(filtros: ReemplazoFiltros, rut: number, permisos: string[]) {
     const usuario = await contexto(rut);
     const rows = await repository.listar({
       ...filtros, region: usuario.todas ? filtros.region : usuario.region ?? -1,
     });
-    return rows.map((row) => visible(row, roles));
+    return rows.map((row) => visible(row, permisos));
   },
-  async obtener(id: number, rut: number, roles: string[]) {
-    return visible(await obtener(id, rut), roles);
+  async obtener(id: number, rut: number, permisos: string[]) {
+    return visible(await obtener(id, rut), permisos);
   },
   async crear(data: CrearReemplazoIndividualInput, archivos: Express.Multer.File[], rut: number, req: Request) {
     if (data.nuevosBeneficiarios.length !== 1) {
@@ -231,7 +231,7 @@ export const flujoReemplazoService = {
   async estado(id: number, status: ReemplazoStatus, comentario: string | undefined, rut: number, req: Request) {
     const row = await obtener(id, rut);
     const usuario = await contexto(rut);
-    if (!usuario.permisos.includes(status === "aprobado" ? "REM_APROB" : "REM_RECHAZ")) {
+    if (!usuario.permisos.includes(status === "rechazado" ? "REM_RECHAZ" : "REM_APROB")) {
       throw new AppError("No tiene permisos para realizar esta acción", 403);
     }
     const rechazoEmergenciaIndividual =

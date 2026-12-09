@@ -18,8 +18,6 @@ export const CAMPOS_CHECKLIST_REEMPLAZO = [
   'ponderacion',
 ] as const;
 
-export const ROLES_CHECKLIST_REEMPLAZO = ['ADMIN', 'MINISTERIO'];
-
-export function puedeGestionarChecklist(roles: string[] = []): boolean {
-  return roles.some((rol) => ROLES_CHECKLIST_REEMPLAZO.includes(rol.trim().toUpperCase()));
+export function puedeGestionarChecklist(permisos: string[] = []): boolean {
+  return permisos.includes("REM_CHECK");
 }

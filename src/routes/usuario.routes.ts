@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { usuarioController } from '../controllers/usuario.controller';
 import { requireAuth } from '../middlewares/auth.middleware';
-import { requireRoles } from '../middlewares/rbac.middleware';
+import { requirePerfilAdmin, requirePermisos } from '../middlewares/rbac.middleware';
 import { validate } from '../middlewares/validate.middleware';
 import { actualizarDatosPersonalesSchema, cambiarClaveSchema, crearUsuarioSchema, listarUsuariosSchema, usuarioPorRutSchema } from '../validations/usuario.validation';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -15,11 +15,13 @@ router.get('/perfil', asyncHandler(usuarioController.obtenerPerfil));
 router.put('/perfil', validate(actualizarDatosPersonalesSchema), asyncHandler(usuarioController.actualizarPerfil));
 router.put('/perfil/clave', validate(cambiarClaveSchema), asyncHandler(usuarioController.cambiarClave));
 
-// Módulo de administración: solo visible/editable por ADMIN
-router.get('/', requireRoles('ADMIN'), validate(listarUsuariosSchema), asyncHandler(usuarioController.listar));
-router.post('/', requireRoles('ADMIN'), validate(crearUsuarioSchema), asyncHandler(usuarioController.crear));
-router.get('/catalogos/roles', requireRoles('ADMIN'), asyncHandler(usuarioController.listarRoles));
-router.delete('/:rut', requireRoles('ADMIN'), validate(usuarioPorRutSchema), asyncHandler(usuarioController.desactivar));
-router.put('/:rut/resetear-clave', requireRoles('ADMIN'), validate(usuarioPorRutSchema), asyncHandler(usuarioController.resetearClave));
+router.use(requirePerfilAdmin);
+
+// Administración de cuentas.
+router.get('/', requirePermisos("USR_VER"), validate(listarUsuariosSchema), asyncHandler(usuarioController.listar));
+router.post('/', requirePermisos("USR_CREAR"), validate(crearUsuarioSchema), asyncHandler(usuarioController.crear));
+router.get('/catalogos/roles', requirePermisos("USR_CREAR", "USR_ASIG"), asyncHandler(usuarioController.listarRoles));
+router.delete('/:rut', requirePermisos("USR_ELIM"), validate(usuarioPorRutSchema), asyncHandler(usuarioController.desactivar));
+router.put('/:rut/resetear-clave', requirePermisos("USR_CLAVE"), validate(usuarioPorRutSchema), asyncHandler(usuarioController.resetearClave));
 
 export default router;

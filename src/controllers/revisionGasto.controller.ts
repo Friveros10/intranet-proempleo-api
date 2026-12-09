@@ -1,3 +1,4 @@
+import { regionAutorizada } from '../middlewares/alcanceRegional';
 import type { Request, Response } from "express";
 import { AppError } from "../utils/AppError";
 import { revisionGastoService as service } from "../services/revisionGasto.service";
@@ -9,7 +10,7 @@ import {
 export const revisionGastoController = {
   async obtener(req: Request, res: Response) {
     const { params: { id, origen } } = consultarRevisionSchema.parse(req);
-    res.json(await service.obtener(id, origen));
+    res.json(await service.obtener(id, origen, await regionAutorizada(req, "FIN_GLOBAL")));
   },
   async guardar(req: Request, res: Response) {
     if (!req.user?.sub) throw new AppError("Sesión inválida.", 401);

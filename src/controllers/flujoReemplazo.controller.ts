@@ -7,7 +7,7 @@ import { listarReemplazoSchema } from "../validations/reemplazoBenProyecto.valid
 
 function usuario(req: Request) {
   if (!req.user) throw new AppError("No autenticado", 401);
-  return { rut: Number(req.user.sub), roles: req.user.roles };
+  return { rut: Number(req.user.sub), permisos: req.user.permisos };
 }
 
 function id(req: Request) {
@@ -16,12 +16,9 @@ function id(req: Request) {
   return valor;
 }
 
-// La validación de período solo aplica a INTENDENCIA (quienes crean y suben
-// solicitudes). MINISTERIO y ADMIN pueden revisar documentos de cualquier
-// región sin importar si su período está cerrado.
 async function periodo(req: Request) {
-  const { rut, roles } = usuario(req);
-  if (roles.includes("ADMIN") || roles.includes("MINISTERIO")) return;
+  const { rut, permisos } = usuario(req);
+  if (permisos.includes("REM_LIBRE")) return;
   const usuarioActual = await usuarioSicapRepository.findByRut(rut);
   const habilitado = await service.periodoHabilitado(usuarioActual?.reg_usu ?? null);
   if (!habilitado) {
@@ -49,13 +46,13 @@ export const flujoReemplazoController = {
     res.json(await service.actual(usuario(req).rut));
   },
   async listar(req: Request, res: Response) {
-    const { rut, roles } = usuario(req);
+    const { rut, permisos } = usuario(req);
     const filtros: ListarReemplazoQuery = listarReemplazoSchema.parse({ query: req.query }).query;
-    res.json(await service.listar(filtros, rut, roles));
+    res.json(await service.listar(filtros, rut, permisos));
   },
   async obtener(req: Request, res: Response) {
-    const { rut, roles } = usuario(req);
-    res.json(await service.obtener(id(req), rut, roles));
+    const { rut, permisos } = usuario(req);
+    res.json(await service.obtener(id(req), rut, permisos));
   },
   async crear(req: Request, res: Response) {
     await periodo(req);

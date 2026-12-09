@@ -220,7 +220,7 @@ test('crear valida programas activos de ambos origenes y solo escribe en tablas 
   assert.equal(query.mock.calls[0].arguments[1].replacements.diaFecha, 30);
   assert.equal(query.mock.calls[0].arguments[1].replacements.mon_dechac, '999999999999999999');
   assert.equal(query.mock.calls[1].arguments[1].replacements.corr_detmar, 0);
-  assert.match(query.mock.calls[1].arguments[0], /VALUES \(:folio, :corr_mar, :corr_detmar,/);
+  assert.match(query.mock.calls[1].arguments[0], /VALUES \(@correlativo, :folio, :corr_mar, :corr_detmar,/);
   assert.deepEqual(ficha.mock.calls[0].arguments, ['A10DH0025', 'proempleo', tx]);
 });
 
@@ -316,15 +316,16 @@ test('API autentica ADMIN/MINISTERIO, consulta ambos orígenes y solo escribe en
   mock.method(auth, 'requireAuth', (req, _res, next) => {
     const role = req.headers['x-test-role'];
     if (!role) return next(Object.assign(new Error('No autenticado'), { statusCode: 401 }));
-    req.user = { sub: '1', roles: [role] };
+    const permisos = ['ADMIN', 'MINISTERIO'].includes(req.headers['x-test-role']) ? ["HAC_VER","HAC_CREAR","HAC_EDIT"] : [];
+    req.user = { sub: '1', permisos };
     next();
   });
   mock.method(service, 'listar', async () => ({ data: [], pagination: { page: 1, totalPages: 1 } }));
   mock.method(service, 'anios', async () => [2026]);
   mock.method(service, 'programas', async () => ({ anio: 2026, data: [] }));
   mock.method(service, 'obtener', async (folio, origen) => ({ fol_dechac: folio, origen, detalles: [] }));
-  const crear = mock.method(service, 'crear', async () => ({ origen: 'proempleo' }));
-  const actualizar = mock.method(service, 'actualizar', async () => ({ origen: 'proempleo' }));
+  const crear = mock.method(service, 'crear', async () => ({ ...entrada(), origen: 'proempleo' }));
+  const actualizar = mock.method(service, 'actualizar', async () => ({ decreto: { ...entrada(), origen: 'proempleo' }, anterior: entrada(), detallesAnteriores: entrada().detalles }));
   const app = express();
   app.use(express.json());
   app.use('/decretos-hacienda', require('../src/routes/decretosHacienda.routes').default);

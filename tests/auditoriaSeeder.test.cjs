@@ -33,7 +33,7 @@ function preparar(origenes, existentes = []) {
   });
   const destination = mock.method(DocumentoAuditoriaModel, 'findAll', async (options) => {
     assert.deepEqual(options.where, { idRegion: 8 });
-    assert.deepEqual(options.attributes, ['RUT']);
+    assert.deepEqual(options.attributes, ['RUT', 'deleted_at']);
     assert.equal(options.paranoid, false);
     assert.equal(options.transaction, tx);
     return existentes.map((row) => DocumentoAuditoriaModel.build(row));
@@ -43,6 +43,13 @@ function preparar(origenes, existentes = []) {
     assert.equal(options.validate, true);
     existentes.push(...rows);
     return [];
+  });
+  mock.method(DocumentoAuditoriaModel, "update", async (datos, opciones) => {
+    assert.equal(opciones.transaction, tx);
+    const vigente = existentes.find(({ RUT, deleted_at }) => RUT === opciones.where.RUT && !deleted_at);
+    if (!vigente) return [0];
+    Object.assign(vigente, datos);
+    return [1];
   });
   const log = mock.method(console, 'log', () => {});
   const warn = mock.method(console, 'warn', () => {});
@@ -75,22 +82,26 @@ test('omite existentes incluso borrados y no altera documentos o estados', async
   await seeder.up();
   assert.equal(insert.mock.callCount(), 0);
   assert.deepEqual(existentes, original);
-  assert.match(log.mock.calls[0].arguments[0], /0 insertados, 2 existentes omitidos/);
+  assert.match(log.mock.calls[0].arguments[0], /0 insertados, 0 existentes actualizados, 2 eliminados omitidos/);
 });
 
-test('segunda ejecucion no duplica y nueva actualizacion del origen solo agrega nuevos', async () => {
+test('la reejecución actualiza datos personales sin duplicar fichas ni cambiar documentos', async () => {
   const source = [origen('12.345.678-5')];
   const existentes = [];
   preparar(source, existentes);
   await seeder.up();
   await seeder.up();
+  existentes[0].certCotizacionesUrl = '/cert.pdf';
+  existentes[0].estadoCert = 'aprobado';
+  source[0].nombres = ' Ana actualizada ';
   source.push(origen('11.033.516-4'));
   await seeder.up();
   assert.deepEqual(existentes.map((row) => row.RUT), [12345678, 11033516]);
-  assert.equal(existentes[0].nombres, 'Ana');
+  assert.equal(existentes[0].nombres, 'Ana actualizada');
   assert.equal(existentes[0].comuna, 'Concepción');
   assert.equal(existentes[0].dv, '5');
-  assert.equal(existentes[0].certCotizacionesUrl, '');
+  assert.equal(existentes[0].certCotizacionesUrl, '/cert.pdf');
+  assert.equal(existentes[0].estadoCert, 'aprobado');
 });
 
 test('deduplica formatos y acepta k minuscula sin validar checksum', async () => {
@@ -104,12 +115,12 @@ test('deduplica formatos y acepta k minuscula sin validar checksum', async () =>
 });
 
 test('reporta RUT malformados sin insertarlos ni aceptar parseos parciales', async () => {
-  const { insert, warn } = preparar(
+  const { insert, log } = preparar(
     ['', null, 'abc', '12ABC34-5', '12345678-X', '0-0', '123456789-0'].map((rut) => origen(rut)),
   );
   await seeder.up();
   assert.equal(insert.mock.callCount(), 0);
-  assert.match(warn.mock.calls[0].arguments[0], /7 registros/);
+  assert.match(log.mock.calls[0].arguments[0], /7 registros con RUT inválido omitidos/);
 });
 
 test('origen vacio no consulta destino ni inserta', async () => {

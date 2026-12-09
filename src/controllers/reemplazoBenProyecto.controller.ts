@@ -6,12 +6,9 @@ import { ListarReemplazoQuery } from "../validations/reemplazoBenProyecto.valida
 import { flujoReemplazoService } from "../services/flujoReemplazo.service";
 import { usuarioSicapRepository } from "../repositories/sicap/usuarioSicap.repository";
 
-// La validación de período solo aplica a INTENDENCIA (quienes crean y suben
-// solicitudes). MINISTERIO y ADMIN pueden revisar documentos de cualquier
-// región sin importar si su período está cerrado.
 async function validarPeriodo(req: Request): Promise<void> {
   if (!req.user) throw new AppError("No autenticado", 401);
-  if (req.user.roles.includes("ADMIN") || req.user.roles.includes("MINISTERIO")) return;
+  if (req.user.permisos.includes("REM_LIBRE")) return;
   const usuario = await usuarioSicapRepository.findByRut(Number(req.user.sub));
   const habilitado = await flujoReemplazoService.periodoHabilitado(usuario?.reg_usu ?? null);
   if (!habilitado) {
@@ -19,11 +16,17 @@ async function validarPeriodo(req: Request): Promise<void> {
   }
 }
 
+async function validarAlcance(req: Request, id: number): Promise<void> {
+  const { sub, permisos } = req.user!;
+  if (permisos.includes('REM_VERALL')) return;
+  await reemplazoBenProyectoService.obtenerPorId(id, Number(sub), permisos);
+}
+
 export const reemplazoBenProyectoController = {
   async exportar(req: Request, res: Response) {
     if (!req.user) throw new AppError('No autenticado', 401);
     res.setHeader('Cache-Control', 'no-store');
-    res.json(await exportarReemplazos(Number(req.user.sub), req.user.roles, req.query as unknown as ListarReemplazoQuery));
+    res.json(await exportarReemplazos(Number(req.user.sub), req.user.permisos, req.query as unknown as ListarReemplazoQuery));
   },
   async listar(req: Request, res: Response): Promise<void> {
     if (!req.user) {
@@ -34,7 +37,7 @@ export const reemplazoBenProyectoController = {
     const reemplazos = await reemplazoBenProyectoService.listar(
       { region, comuna, fechaDesde, fechaHasta, status },
       Number(req.user.sub),
-      req.user.roles,
+      req.user.permisos,
     );
     res.status(200).json(reemplazos);
   },
@@ -67,7 +70,7 @@ export const reemplazoBenProyectoController = {
     const reemplazo = await reemplazoBenProyectoService.obtenerPorId(
       Number(req.params.id),
       Number(req.user.sub),
-      req.user.roles,
+      req.user.permisos,
     );
     res.status(200).json(reemplazo);
   },
@@ -98,6 +101,7 @@ export const reemplazoBenProyectoController = {
       throw new AppError("No autenticado", 401);
     }
     await validarPeriodo(req);
+    await validarAlcance(req, Number(req.params.id));
     const reemplazo = await reemplazoBenProyectoService.actualizarEstado(
       Number(req.params.id),
       req.body.status,
@@ -122,6 +126,8 @@ export const reemplazoBenProyectoController = {
       throw new AppError("No autenticado", 401);
     }
     await validarPeriodo(req);
+    const candidatos: Array<{ id: number }> = req.body.candidatos;
+    await Promise.all(candidatos.map(({ id }) => validarAlcance(req, id)));
     const reemplazos = await reemplazoBenProyectoService.actualizarChecklist(
       req.body,
       Number(req.user.sub),
@@ -136,6 +142,7 @@ export const reemplazoBenProyectoController = {
     if (!req.user) {
       throw new AppError("No autenticado", 401);
     }
+    await validarAlcance(req, Number(req.params.id));
     await reemplazoBenProyectoService.eliminar(
       Number(req.params.id),
       Number(req.user.sub),

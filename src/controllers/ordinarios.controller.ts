@@ -1,3 +1,4 @@
+import { regionAutorizada } from '../middlewares/alcanceRegional';
 import type { Request, Response } from 'express';
 import { ordinariosService as service } from '../services/ordinarios.service';
 import { AppError } from '../utils/AppError';
@@ -14,7 +15,7 @@ export const ordinariosController = {
 
   async obtener(req: Request, res: Response) {
     const { params } = obtenerOrdinarioSchema.parse({ params: req.params });
-    res.json(await service.obtener(params.ordinario));
+    res.json(await service.obtener(params.ordinario, await regionAutorizada(req, "FIN_GLOBAL")));
   },
 
   async crear(req: Request, res: Response) {

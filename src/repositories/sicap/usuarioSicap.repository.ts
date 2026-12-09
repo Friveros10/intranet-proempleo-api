@@ -1,4 +1,3 @@
-import { Op } from 'sequelize';
 import { UsuarioSicapModel } from '../../models/UsuarioSicap.model';
 import { RolSicapModel } from '../../models/RolSicap.model';
 import { RolMenuModel } from '../../models/RolMenu.model';
@@ -7,17 +6,16 @@ import { RegionModel } from '../../models/Region.model';
 import { CiudadModel } from '../../models/Ciudad.model';
 import { ComunaModel } from '../../models/Comuna.model';
 import { sequelize } from '../../database/sequelize';
-import { CORR_ROL_VALIDOS } from '../../constants/roles';
+
+export type AlcanceUsuarios = { corr_rol: number; reg_usu: number };
 
 export const usuarioSicapRepository = {
   async findAll(): Promise<UsuarioSicapModel[]> {
     return UsuarioSicapModel.findAll();
   },
 
-  /** Usuarios cuyo rol es uno de los 3 perfiles habilitados (ADMIN/MINISTERIO/INTENDENCIA) */
-  async findAllPerfilesValidos(page = 1) {
+  async listar(page = 1, where?: AlcanceUsuarios) {
     const limit = 20;
-    const where = { corr_rol: { [Op.in]: [...CORR_ROL_VALIDOS] } };
     const total = await UsuarioSicapModel.count({ where });
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const pagina = Math.min(page, totalPages);
@@ -84,25 +82,26 @@ export const usuarioSicapRepository = {
     data: { dir_usu: string | null; ciu_usu: number | null; com_usu: number | null },
     correo?: { nuevo: string; anterior: string | null },
   ): Promise<boolean> {
+    const { dir_usu, ciu_usu, com_usu } = data;
     const [total] = await UsuarioSicapModel.update(
-      { ...data, ...(correo && { ema_usu: correo.nuevo }), fec_mod: sequelize.fn('GETDATE') as unknown as Date },
+      { dir_usu, ciu_usu, com_usu, ...(correo && { ema_usu: correo.nuevo }), fec_mod: sequelize.fn('GETDATE') as unknown as Date },
       { where: { rut_usu, ...(correo && { ema_usu: correo.anterior }) } },
     );
     return total > 0;
   },
 
-  async cambiarClave(rut_usu: number, cla_usu: string, claveAnterior?: string): Promise<boolean> {
+  async cambiarClave(rut_usu: number, cla_usu: string, claveAnterior?: string, alcance?: AlcanceUsuarios): Promise<boolean> {
     const [total] = await UsuarioSicapModel.update(
       { cla_usu, fec_mod: sequelize.fn('GETDATE') as unknown as Date },
-      { where: { rut_usu, ...(claveAnterior !== undefined && { cla_usu: claveAnterior, est_usu: 'ACTIVO' }) } },
+      { where: { rut_usu, ...alcance, ...(claveAnterior !== undefined && { cla_usu: claveAnterior, est_usu: 'ACTIVO' }) } },
     );
     return total > 0;
   },
 
-  async desactivar(rut_usu: number): Promise<boolean> {
+  async desactivar(rut_usu: number, alcance?: AlcanceUsuarios): Promise<boolean> {
     const [total] = await UsuarioSicapModel.update(
       { est_usu: 'INACTIVO', fec_mod: sequelize.fn('GETDATE') as unknown as Date },
-      { where: { rut_usu, est_usu: 'ACTIVO' } },
+      { where: { rut_usu, ...alcance, est_usu: 'ACTIVO' } },
     );
     return total > 0;
   },
@@ -114,11 +113,14 @@ export const usuarioSicapRepository = {
 
   /** Permisos del usuario derivados de los menús habilitados para su rol (rol_menu + menus) */
   async getPermisosDeUsuario(rut_usu: number): Promise<string[]> {
-    const usuario = await UsuarioSicapModel.findByPk(rut_usu);
-    if (!usuario?.corr_rol) return [];
+    const usuario = await this.findByRut(rut_usu);
+    if (usuario?.est_usu !== 'ACTIVO' || usuario.rol?.est_rol !== 'ACTIVO' || usuario.corr_rol == null) return [];
+    return this.getPermisosDePerfil(usuario.corr_rol);
+  },
 
+  async getPermisosDePerfil(corr_rol: number): Promise<string[]> {
     const rolMenus = await RolMenuModel.findAll({
-      where: { corr_rol: usuario.corr_rol },
+      where: { corr_rol, acc_RolMen: 'SI' },
       include: [{ model: MenuModel, as: 'menu' }],
     });
 

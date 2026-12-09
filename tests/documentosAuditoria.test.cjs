@@ -29,8 +29,15 @@ const pdf = {
   originalname: 'documento.pdf', mimetype: 'application/pdf',
   buffer: Buffer.from('%PDF-1.7\ncontenido de prueba'), size: 31,
 };
+function permisosAuditoria(rol) {
+  if (rol === 'ADMIN') return ['AUD_GLOBAL', 'AUD_REV', 'AUD_CARGA'];
+  if (rol === 'MINISTERIO') return ['AUD_GLOBAL', 'AUD_REV'];
+  if (rol === 'INTENDENCIA') return ['AUD_VER', 'AUD_CARGA'];
+  return [];
+}
+
 function req(roles = ['INTENDENCIA']) {
-  return { user: { sub: '12345678', roles } };
+  return { user: { sub: '12345678', permisos: permisosAuditoria(roles[0]) } };
 }
 function ficha(overrides = {}) {
   return DocumentoAuditoriaModel.build({
@@ -58,6 +65,7 @@ test('migracion contiene todos los campos, defaults, checks e indice regional', 
   const checks = [];
   const indexes = [];
   await migration.up({
+    sequelize: { query: async () => [{ existe: 0 }] },
     createTable: async (table, fields) => {
       assert.deepEqual(table, { tableName: 'documentos_auditoria', schema: 'dbo' });
       columns = fields;
@@ -144,7 +152,7 @@ test('query de listado excluye borrados y parametriza region', async () => {
   assert.match(sql, /deleted_at IS NULL/);
   assert.match(sql, /a.idRegion = :region/);
   assert.doesNotMatch(sql, /idComuna|nombreComuna|JOIN dbo\.COMUNAS/);
-  assert.match(sql, /ORDER BY a.created_at DESC, a.id DESC/);
+  assert.match(sql, /ORDER BY CASE[\s\S]+a\.created_at DESC, a\.id DESC/);
   assert.match(sql, /OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY/);
   assert.deepEqual(options.replacements, { region: 8, ong: undefined, rutNumero: undefined, dv: undefined, offset: 50, limit: 50 });
   const [countSql, countOptions] = spy.mock.calls[1].arguments;
@@ -224,7 +232,7 @@ test('filtro por cuerpo RUT no exige digito verificador', async () => {
   assert.doesNotMatch(spy.mock.calls[0].arguments[0], /a.dv = :dv/);
 });
 
-test('creacion separa RUT/dv, usa region del perfil y audita en misma transaccion', async () => {
+test('creacion separa RUT/dv, usa region del perfil y audita tras confirmar la transacción', async () => {
   perfil();
   const comunas = mock.method(regiones, 'findComunasByRegion', async () => {
     throw new Error('No debe consultar el catalogo de comunas');
@@ -246,7 +254,7 @@ test('creacion separa RUT/dv, usa region del perfil y audita en misma transaccio
   assert.equal(insert.created_usr, 12345678);
   assert.equal(options.transaction, tx);
   assert.match(update.mock.calls[0].arguments[0].liquidacionUrl, /liquidacion-abcd.pdf$/);
-  assert.equal(log.mock.calls[0].arguments[0].transaction, tx);
+  assert.equal(log.mock.calls[0].arguments[0].transaction, undefined);
 });
 
 test('modelo almacena comuna textual sin idComuna', () => {
@@ -300,8 +308,8 @@ test('rechazo modifica solo documento seleccionado y exige pendiente en update',
   assert.equal(values.comentarioLiquidacion, 'Ilegible');
   assert.equal(values.estadoCert, undefined);
   assert.deepEqual(options.where, {
-    id: 1, estadoLiquidacion: { [Op.in]: ['pendiente', 'subidos'] },
-    liquidacionUrl: row.liquidacionUrl,
+    id: 1, liquidacionUrl: row.liquidacionUrl,
+    [Op.and]: [{ estadoLiquidacion: 'pendiente' }, { estadoLiquidacion: { [Op.in]: ['pendiente', 'subidos'] } }],
   });
 });
 
@@ -338,7 +346,7 @@ function prepararGuardado(overrides = {}) {
   return { tx, row, store, cleanup, update, log };
 }
 
-test('Guardar carga ambos PDF con una actualizacion y audita en la misma transaccion', async () => {
+test('Guardar carga ambos PDF con una actualizacion y audita tras confirmar la transacción', async () => {
   const { tx, update, cleanup, log } = prepararGuardado({
     certCotizacionesUrl: '', liquidacionUrl: '', estadoLiquidacion: 'rechazado',
   });
@@ -351,7 +359,7 @@ test('Guardar carga ambos PDF con una actualizacion y audita en la misma transac
   assert.equal(values.certCotizacionesUrl, '/nuevo-certCotizaciones.pdf');
   assert.equal(values.liquidacionUrl, '/nuevo-liquidacion.pdf');
   assert.equal(options.transaction, tx);
-  assert.equal(log.mock.calls[0].arguments[0].transaction, tx);
+  assert.equal(log.mock.calls[0].arguments[0].transaction, undefined);
   assert.equal(cleanup.mock.callCount(), 0);
 });
 
@@ -461,7 +469,7 @@ test('revision concurrente no sobrescribe documento ya revisado', async () => {
   assert.equal(log.mock.callCount(), 0);
 });
 
-test('estadoUpload cambia pendiente con PDF a subidos y audita en misma transaccion', async () => {
+test('estadoUpload cambia pendiente con PDF a subidos y audita tras confirmar la transacción', async () => {
   perfil();
   const tx = transaction();
   const row = ficha();
@@ -474,7 +482,7 @@ test('estadoUpload cambia pendiente con PDF a subidos y audita en misma transacc
   assert.equal(values.estadoCert, 'subidos');
   assert.deepEqual(options.where, { id: 1, estadoCert: 'pendiente', certCotizacionesUrl: row.certCotizacionesUrl });
   assert.equal(options.transaction, tx);
-  assert.equal(log.mock.calls[0].arguments[0].transaction, tx);
+  assert.equal(log.mock.calls[0].arguments[0].transaction, undefined);
 });
 
 test('estadoUpload rechaza PDF ausente, rechazados, aprobados y conflictos concurrentes', async () => {
@@ -552,13 +560,20 @@ test('HTTP aplica autenticacion, roles y validacion antes de invocar servicio', 
   });
   const base = `http://127.0.0.1:${server.address().port}/api/documentos-auditoria`;
   const cookie = (role) => `${env.cookies.accessTokenName}=${signAccessToken({
-    sub: '12345678', username: 'test', roles: [role],
+    sub: String(12345678 + ids[role]), username: 'test', roles: [role],
   })}`;
   const headers = (role) => ({ cookie: cookie(role), 'Content-Type': 'application/json' });
+  const grants = { 100: 'ADMIN', 101: 'MINISTERIO', 102: 'INTENDENCIA', 103: 'OTRO' };
+  const ids = Object.fromEntries(Object.entries(grants).map(([id, nombre]) => [nombre, Number(id)]));
+  mock.method(usuarios, 'getPermisosDePerfil', async (id) => permisosAuditoria(grants[id]));
+  const prepararUsuario = (region) => mock.method(usuarios, 'findByRut', async (rut) => {
+    const corr_rol = rut - 12345678;
+    return { corr_rol, reg_usu: region, est_usu: 'ACTIVO', rol: { nom_rol: grants[corr_rol], est_rol: 'ACTIVO' } };
+  });
   try {
-    perfil(5);
+    prepararUsuario(5);
     assert.equal((await fetch(base, { headers: headers('INTENDENCIA') })).status, 403);
-    perfil(8);
+    prepararUsuario(8);
     assert.equal((await fetch(base)).status, 401);
     assert.equal((await fetch(base, { headers: headers('OTRO') })).status, 403);
     const listado = mock.method(service, 'listar', async () => ({
@@ -573,7 +588,7 @@ test('HTTP aplica autenticacion, roles y validacion antes de invocar servicio', 
     assert.equal(listado.mock.calls[0].arguments[4], '12345678-5');
     assert.equal((await fetch(`${base}?rut=abc`, { headers: headers('MINISTERIO') })).status, 400);
     assert.equal((await fetch(`${base}?page=0`, { headers: headers('MINISTERIO') })).status, 400);
-    assert.equal((await fetch(base, { method: 'POST', headers: headers('ADMIN'), body: '{}' })).status, 403);
+    assert.equal((await fetch(base, { method: 'POST', headers: headers('MINISTERIO'), body: '{}' })).status, 403);
     const estado = `${base}/1/documentos/certCotizaciones/estado`;
     assert.equal((await fetch(estado, { method: 'PATCH', headers: headers('INTENDENCIA'), body: '{"status":"aprobado"}' })).status, 403);
     assert.equal((await fetch(estado, { method: 'PATCH', headers: headers('MINISTERIO'), body: '{"status":"rechazado"}' })).status, 400);

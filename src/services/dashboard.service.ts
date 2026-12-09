@@ -4,8 +4,8 @@ import { AppError } from '../utils/AppError';
 import type { DashboardQuery } from '../validations/dashboard.validation';
 
 export const dashboardService = {
-  async obtener(query: DashboardQuery, usuario: number, roles: string[]) {
-    const global = roles.some((r) => ['ADMIN', 'MINISTERIO'].includes(r.trim().toUpperCase()));
+  async obtener(query: DashboardQuery, usuario: number, permisos: string[]) {
+    const global = permisos.includes('DAS_GLOBAL');
     let region = query.region;
     if (!global) {
       const ficha = await usuarioSicapRepository.findByRut(usuario);

@@ -2,22 +2,36 @@ import { Request, Response } from "express";
 import { usuarioService } from "../services/usuario.service";
 import { diferenciasAuditables } from "../utils/auditoriaCambios";
 import { registrarAuditoriaOpcional } from "../utils/auditoriaOpcional";
+import { PERFIL_ADMIN } from '../constants/permisos';
+import { usuarioSicapRepository } from '../repositories/sicap/usuarioSicap.repository';
+import { AppError } from '../utils/AppError';
 import { parseRut } from "../utils/rut";
 
 const auditoria = { modulo: "USUARIOS", entidad: "USUARIOS" };
 
+async function alcanceUsuarios(req: Request) {
+  if (req.user!.perfilId === PERFIL_ADMIN) return undefined;
+  const usuario = await usuarioSicapRepository.findByRut(Number(req.user!.sub));
+  if (!usuario?.reg_usu) throw new AppError('Se requiere una región asignada', 403);
+  return { corr_rol: req.user!.perfilId, reg_usu: usuario.reg_usu };
+}
+
 export const usuarioController = {
   async listar(req: Request, res: Response): Promise<void> {
-    const data = await usuarioService.listar(Number(req.query.page));
+    const data = await usuarioService.listar(Number(req.query.page), await alcanceUsuarios(req));
     res.status(200).json(data);
   },
 
-  async listarRoles(_req: Request, res: Response): Promise<void> {
-    const data = await usuarioService.listarRoles();
+  async listarRoles(req: Request, res: Response): Promise<void> {
+    const data = await usuarioService.listarRoles((await alcanceUsuarios(req))?.corr_rol);
     res.status(200).json(data);
   },
 
   async crear(req: Request, res: Response): Promise<void> {
+    const alcance = await alcanceUsuarios(req);
+    if (alcance && (req.body.corr_rol !== alcance.corr_rol || req.body.reg_usu !== alcance.reg_usu)) {
+      throw new AppError("Solo puede crear usuarios de su perfil y región", 403);
+    }
     const data = await usuarioService.crear(req.body, Number(req.user!.sub));
     registrarAuditoriaOpcional({
       ...auditoria, req, usuarioId: req.user!.sub,
@@ -30,7 +44,8 @@ export const usuarioController = {
 
   async desactivar(req: Request, res: Response): Promise<void> {
     const rut = Number(req.params.rut);
-    if (await usuarioService.desactivar(rut)) {
+    if (rut === Number(req.user!.sub)) throw new AppError("No puede desactivar su propia cuenta", 409);
+    if (await usuarioService.desactivar(rut, await alcanceUsuarios(req))) {
       registrarAuditoriaOpcional({
         ...auditoria, req, usuarioId: req.user!.sub,
         accion: "USUARIO_DESACTIVADO", registroId: String(rut),
@@ -42,7 +57,7 @@ export const usuarioController = {
 
   async resetearClave(req: Request, res: Response): Promise<void> {
     const rut = Number(req.params.rut);
-    await usuarioService.resetearClave(rut);
+    await usuarioService.resetearClave(rut, await alcanceUsuarios(req));
     registrarAuditoriaOpcional({
       ...auditoria, req, usuarioId: req.user!.sub,
       accion: "USUARIO_CLAVE_RESTABLECIDA", registroId: String(rut),

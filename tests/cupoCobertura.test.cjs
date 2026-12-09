@@ -42,11 +42,13 @@ test('proyecto calcula ocupacion solamente sobre el ultimo periodo BenPro', asyn
     mes_benpro: 9,
   }));
   const count = mock.method(BenProModel, 'count', async () => 47);
+  mock.method(BenProModel, 'findAll', async () => [{ ano_BenPro: 2026, mes_benpro: 8, cantidad: '48' }]);
 
   const resultado = await proyectoRepository.findByFolioConCupo(30202);
 
   assert.equal(resultado.cuposUtilizados, 47);
   assert.equal(resultado.cuposDisponibles, 1);
+  assert.deepEqual(resultado.periodosSinCupo, [{ ano: 2026, mes: 8, cantidad: 48 }]);
   assert.equal(resultado.nombreComuna, 'Ancud');
   assert.deepEqual(count.mock.calls[0].arguments[0].where, {
     fol_pro: 30202,

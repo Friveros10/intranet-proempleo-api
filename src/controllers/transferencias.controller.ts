@@ -1,3 +1,4 @@
+import { regionAutorizada } from '../middlewares/alcanceRegional';
 import type { Request, Response } from 'express';
 import { transferenciasService as service } from '../services/transferencias.service';
 import { AppError } from '../utils/AppError';
@@ -12,24 +13,24 @@ import {
 export const transferenciasController = {
   async buscarDecreto(req: Request, res: Response) {
     const { params } = buscarDecretoTransferenciaSchema.parse({ params: req.params });
-    res.json(await service.buscarDecreto(params.decreto));
+    res.json(await service.buscarDecreto(params.decreto, await regionAutorizada(req, "FIN_GLOBAL")));
   },
 
   async proyectos(req: Request, res: Response) {
     const { params, query } = proyectosTransferenciaSchema.parse({ params: req.params, query: req.query });
-    res.json(await service.proyectos(params.decreto, query));
+    res.json(await service.proyectos(params.decreto, query, await regionAutorizada(req, "FIN_GLOBAL")));
   },
 
   async listar(req: Request, res: Response) {
     const { params, query } = listarTransferenciasSchema.parse({ params: req.params, query: req.query });
-    res.json(await service.listar(params.ordinario, query));
+    res.json(await service.listar(params.ordinario, query, await regionAutorizada(req, "FIN_GLOBAL")));
   },
 
   async registrar(req: Request, res: Response) {
     if (!req.user?.sub) throw new AppError('Sesión inválida.', 401);
     const { params, body } = registrarTransferenciaSchema.parse({ params: req.params, body: req.body });
     const { resultado, transferencia, oficio, saldoAnterior, transferidoAnterior } =
-      await service.registrar(params.ordinario, body, req.user.sub);
+      await service.registrar(params.ordinario, body, req.user.sub, await regionAutorizada(req, "FIN_GLOBAL"));
     registrarAuditoriaOpcional({
       req, usuarioId: req.user.sub, modulo: 'TRANSFERENCIAS', entidad: 'TRANSFERENCIAS',
       accion: 'TRANSFERENCIA_REGISTRADA', registroId: String(transferencia.id),

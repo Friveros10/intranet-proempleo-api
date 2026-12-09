@@ -47,7 +47,7 @@ function usuario(req: Request) {
 }
 
 function esNivelCentral(req: Request) {
-  return req.user?.roles.some((rol) => rol === "ADMIN" || rol === "MINISTERIO") ?? false;
+  return req.user?.permisos?.includes("PRO_GLOBAL") ?? false;
 }
 
 export const proyectosController = {
@@ -280,6 +280,8 @@ export const proyectosController = {
   async cambiarEstado(req: Request, res: Response) {
     const { params, body } = cambiarEstadoProyectoSchema.parse({ params: req.params, body: req.body });
     const usuarioId = usuario(req);
+    const permiso = { revisar: "PRO_ESTADO", aprobar: "PRO_APROB", autorizar: "PRO_AUT" }[body.accion];
+    if (!req.user?.permisos.includes(permiso)) throw new AppError("No tiene permiso para este cambio de estado", 403);
     const proyecto = await service.cambiarEstado(params.folio, body.accion, usuarioId, esNivelCentral(req));
     auditar(req, usuarioId, "PROYECTO_ACTUALIZADO", proyecto.fol_pro, proyecto.reg_pro,
       `Estado del proyecto: ${proyecto.estado_proyecto}.`);

@@ -93,6 +93,7 @@ export async function up(): Promise<void> {
     let actualizados = 0;
     let eliminadosOmitidos = 0;
     let duplicados = 0;
+    let invalidos = 0;
 
     const nuevosDocumentos: CreationAttributes<DocumentoAuditoriaModel>[] = [];
     const actualizaciones: {
@@ -110,6 +111,7 @@ export async function up(): Promise<void> {
     for (const item of listadoOrigen) {
       const parsed = parseRut(item.RUT);
       if (!parsed) {
+        invalidos++;
         continue;
       }
       const datos = {
@@ -180,7 +182,7 @@ export async function up(): Promise<void> {
       `Auditoría Biobío: ${nuevosDocumentos.length} insertados, ` +
         `${actualizados} existentes actualizados, ` +
         `${eliminadosOmitidos} eliminados omitidos, ` +
-        `${duplicados} duplicados de origen omitidos.`
+        `${duplicados} duplicados de origen omitidos, ${invalidos} registros con RUT inválido omitidos.`
     );
   });
   console.log(resumen);

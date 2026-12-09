@@ -1,3 +1,4 @@
+import { regionAutorizada } from '../middlewares/alcanceRegional';
 import type { Request, Response } from "express";
 import { detalleGastosService as service } from "../services/detalleGastos.service";
 import { AppError } from "../utils/AppError";
@@ -20,18 +21,18 @@ function ubicacion(gasto: { folio: number; decreto: string; mes: number; anio: n
 export const detalleGastosController = {
   async listar(req: Request, res: Response) {
     const { query } = listarDetalleGastosSchema.parse({ query: req.query });
-    res.json(await service.listar(query));
+    res.json(await service.listar(query, await regionAutorizada(req, "FIN_GLOBAL")));
   },
 
   async buscarProyecto(req: Request, res: Response) {
     const { query } = buscarProyectoGastoSchema.parse({ query: req.query });
-    res.json(await service.buscarProyecto(query.decreto, query.folio));
+    res.json(await service.buscarProyecto(query.decreto, query.folio, await regionAutorizada(req, "FIN_GLOBAL")));
   },
 
   async crear(req: Request, res: Response) {
     if (!req.user?.sub) throw new AppError("Sesión inválida.", 401);
     const { body } = crearDetalleGastoSchema.parse({ body: req.body });
-    const { resultado, region, nombreItem } = await service.crear(body, req.user.sub);
+    const { resultado, region, nombreItem } = await service.crear(body, req.user.sub, await regionAutorizada(req, "FIN_GLOBAL"));
     registrarAuditoriaOpcional({
       ...auditoria, req, usuarioId: req.user.sub, region,
       accion: "DETALLE_GASTO_CREADO", registroId: String(resultado.correlativo),

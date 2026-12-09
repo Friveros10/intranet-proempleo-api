@@ -8,7 +8,6 @@ process.env.DB_USER = 'decretos-test';
 process.env.DB_PASSWORD = 'unused-test-value';
 process.env.DB_NAME = 'decretos-test';
 
-const { Op } = require('sequelize');
 const { DecretosModel: Decreto } = require('../src/models/Decretos.model');
 const { DecretosDetalleModel: Detalle } = require('../src/models/DecretosDetalle.model');
 const { MarcoModel } = require('../src/models/Marco.model');
@@ -19,23 +18,15 @@ const { listarDecretosSchema: listarSchema, obtenerDecretoSchema: obtenerSchema 
 
 afterEach(() => mock.restoreAll());
 
-test('intermediarios se filtran por la region del usuario en servidor, incluso ADMIN', async () => {
+test('intermediarios requieren una cuenta existente y consultan el catálogo completo', async () => {
   const { usuarioSicapRepository: usuarios } = require('../src/repositories/sicap/usuarioSicap.repository');
-  const { IntermediarioModel } = require('../src/models/Intermediario.model');
   const usuario = mock.method(usuarios, 'findByRut', async () => ({ reg_usu: 8 }));
-  const find = mock.method(IntermediarioModel, 'findAll', async () => []);
-  await service.intermediarios(123);
+  const catalogo = mock.method(repo, 'intermediarios', async () => [{ rut_int: 123, reg_int: 10 }]);
+  assert.deepEqual(await service.intermediarios(123), [{ rut_int: 123, reg_int: 10 }]);
   assert.equal(usuario.mock.calls[0].arguments[0], 123);
-  assert.deepEqual(find.mock.calls[0].arguments[0].where, { reg_int: 8 });
-  assert.deepEqual(find.mock.calls[0].arguments[0].attributes, ['rut_int', 'dig_int', 'nom_int', 'reg_int']);
-  assert.equal(find.mock.calls[0].arguments[0].limit, undefined);
-  for (const region of [null, 0, -1]) {
-    usuario.mock.mockImplementation(async () => ({ reg_usu: region }));
-    await assert.rejects(service.intermediarios(123), (err) => err.statusCode === 403);
-  }
   usuario.mock.mockImplementation(async () => null);
-  await assert.rejects(service.intermediarios(123), (err) => err.statusCode === 401);
-  assert.equal(find.mock.calls.length, 1);
+  await assert.rejects(service.intermediarios(123), { statusCode: 401 });
+  assert.equal(catalogo.mock.callCount(), 1);
 });
 
 test('modelos usan DECRETOS y DECDET con campos exactos, sin columnas de Hacienda ni id ficticio', () => {
@@ -102,60 +93,44 @@ test('catálogo devuelve estados de ambas tablas', async () => {
   assert.match(query.mock.calls[0].arguments[0], /FROM dbo\.DECRETOS[\s\S]+UNION[\s\S]+FROM dbo\.decretos_proempleo/);
 });
 
-test('catalogo agrupa ano_dec sin depender del formato ISO de fec_dec', async () => {
-  const find = mock.method(Decreto, 'findAll', async () => [
-    Decreto.build({ ano_dec: 2026 }), Decreto.build({ ano_dec: 2025 }),
-  ]);
+test('catálogo agrupa años de ambas tablas sin depender de la fecha', async () => {
+  const query = mock.method(Decreto.sequelize, 'query', async () => [{ ano_dec: 2026 }, { ano_dec: 2025 }]);
   assert.deepEqual(await repo.anios(), [2026, 2025]);
-  assert.deepEqual(find.mock.calls[0].arguments[0], {
-    attributes: ['ano_dec'], where: { ano_dec: { [Op.not]: null } },
-    group: ['ano_dec'], order: [['ano_dec', 'DESC']],
-  });
+  assert.match(query.mock.calls[0].arguments[0], /FROM dbo\.DECRETOS[\s\S]+UNION[\s\S]+FROM dbo\.decretos_proempleo/);
 });
 
-test('programas devuelve todos los marcos del año actual del servidor, mas de una pagina', async () => {
-  const anio = new Date().getFullYear();
-  const find = mock.method(MarcoModel, 'findAll', async () =>
-    Array.from({ length: 25 }, (_, index) => MarcoModel.build({ corr_mar: index + 1, ano_mar: anio })));
-  const resultado = await service.programas();
-  assert.equal(resultado.anio, anio);
-  assert.equal(resultado.data.length, 25);
-  const query = find.mock.calls[0].arguments[0];
-  assert.deepEqual(query.where, { ano_mar: anio });
-  assert.equal(query.limit, undefined);
+test('programas usa el año solicitado y devuelve el catálogo activo completo', async () => {
+  const anio = 2026;
+  const data = Array.from({ length: 25 }, (_, index) => ({ corr_mar: index + 1, ano_mar: anio }));
+  const query = mock.method(Decreto.sequelize, 'query', async () => data);
+  assert.deepEqual(await service.programas(anio), { anio, data });
+  const [sql, options] = query.mock.calls[0].arguments;
+  assert.match(sql, /ano_mar = :anio AND est_mar = 'ACTIVO'/);
+  assert.doesNotMatch(sql, /\bOFFSET\b/);
+  assert.deepEqual(options.replacements, { anio });
 });
 
-test('detalle conserva distribuciones de un mismo marco/glosa, sublineas y montos exactos', async () => {
-  const obtener = mock.method(Decreto, 'findByPk', async () => Decreto.build({
-    fol_dec: 'A26D0001', ano_dec: 2026, fec_dec: new Date('2026-06-30T00:00:00.000Z'),
-    mon_dec: '9007199254740993.25', rutint_dec: '60511080-0',
-  }));
-  const detalles = mock.method(Detalle, 'findAll', async () => [
-    Detalle.build({ fol_dec: 'A26D0001', corr_mar: 12, corr_detmar: 1, mon_decdet: '9007199254740993.25', sublinea: 'DPR' }),
-    Detalle.build({ fol_dec: 'A26D0001', corr_mar: 12, corr_detmar: 1, mon_decdet: '10.25', sublinea: 'GORE-CONV' }),
-    Detalle.build({ fol_dec: 'A26D0001', corr_mar: 13, corr_detmar: 2, mon_decdet: null, sublinea: 'Regular' }),
-  ]);
-  const marcos = mock.method(MarcoModel, 'findAll', async () => [
-    MarcoModel.build({ corr_mar: 12, ano_mar: 2020, nombre_mar: 'Programa histórico' }),
-  ]);
-  mock.method(MarcoDetalleModel, 'findAll', async () => [
-    MarcoDetalleModel.build({ corr_mar: 12, corr_detmar: 1, nom_detmar: 'EJECUCION' }),
-    MarcoDetalleModel.build({ corr_mar: 99, corr_detmar: 2, nom_detmar: 'Glosa de otro marco' }),
-  ]);
-  const ficha = await service.obtener('A26D0001');
-  assert.equal(obtener.mock.calls[0].arguments[0], 'A26D0001');
-  assert.deepEqual(detalles.mock.calls[0].arguments[0].where, { fol_dec: 'A26D0001' });
-  assert.equal(marcos.mock.calls[0].arguments[0].where.ano_mar, undefined);
-  assert.equal(ficha.detalles.length, 3);
-  assert.equal(ficha.fec_dec.toISOString(), '2026-06-30T00:00:00.000Z');
-  assert.equal(ficha.mon_dec, '9007199254740993.25');
-  assert.equal(ficha.detalles[0].mon_decdet, '9007199254740993.25');
+test('detalle conserva sublíneas, referencias históricas y montos exactos', async () => {
+  const folio = 'A26D0001';
+  const monto = '9007199254740993.25';
+  const query = mock.method(Decreto.sequelize, 'query', async (sql) => sql.includes('FROM dbo.[DECRETOS]')
+    ? [{ fol_dec: folio, mon_dec: monto }]
+    : [
+        { corr_mar: 12, corr_detmar: 1, mon_decdet: monto, sublinea: 'DPR', programa_anio: 2020, glosa_nombre: 'EJECUCION' },
+        { corr_mar: 12, corr_detmar: 1, mon_decdet: '10.25', sublinea: 'GORE-CONV', programa_anio: 2020, glosa_nombre: 'EJECUCION' },
+        { corr_mar: 13, corr_detmar: 2, mon_decdet: null, sublinea: 'Regular', programa_anio: null, glosa_nombre: null },
+      ]);
+  const ficha = await service.obtener(folio);
+  assert.equal(ficha.mon_dec, monto);
+  assert.equal(ficha.detalles[0].mon_decdet, monto);
   assert.equal(ficha.detalles[0].programa.ano_mar, 2020);
   assert.equal(ficha.detalles[0].glosa.nom_detmar, 'EJECUCION');
   assert.equal(ficha.detalles[1].sublinea, 'GORE-CONV');
-  assert.equal(ficha.detalles[2].sublinea, 'Regular');
   assert.equal(ficha.detalles[2].programa, null);
   assert.equal(ficha.detalles[2].glosa, null);
+  const [sql, options] = query.mock.calls[1].arguments;
+  assert.match(sql, /g\.corr_mar = d\.corr_mar AND g\.corr_detmar = d\.corr_detmar/);
+  assert.deepEqual(options.replacements, { folio });
 });
 
 test('ficha ausente responde 404 y ficha sin distribuciones no consulta referencias', async () => {
@@ -183,13 +158,14 @@ test('validacion admite filtros numericos desde URL y rechaza filtros invalidos'
   }
 });
 
-test('API autenticada ADMIN/MINISTERIO solo permite GET y expone errores', async () => {
+test('API permite solo consulta a perfiles con DEC_VER y expone errores', async () => {
   const express = require('express');
   const auth = require('../src/middlewares/auth.middleware');
   mock.method(auth, 'requireAuth', (req, _res, next) => {
     const role = req.headers['x-test-role'];
     if (!role) return next(Object.assign(new Error('No autenticado'), { statusCode: 401 }));
-    req.user = { sub: '1', roles: [role] };
+    const permisos = ['ADMIN', 'MINISTERIO'].includes(req.headers['x-test-role']) ? ["DEC_VER"] : [];
+    req.user = { sub: '1', permisos };
     next();
   });
   mock.method(service, 'listar', async () => ({ data: [], pagination: { page: 1, totalPages: 1 } }));
@@ -205,12 +181,12 @@ test('API autenticada ADMIN/MINISTERIO solo permite GET y expone errores', async
   const url = `http://127.0.0.1:${server.address().port}/decretos`;
   try {
     assert.equal((await fetch(url)).status, 401);
-    for (const path of ['', '/anios', '/programas', '/intermediarios', '/A26D0001']) {
+    for (const path of ['', '/anios', '/programas?anio=2026', '/intermediarios', '/A26D0001']) {
       assert.equal((await fetch(url + path, { headers: { 'x-test-role': 'INTENDENCIA' } })).status, 403);
     }
     for (const role of ['ADMIN', 'MINISTERIO']) {
       const headers = { 'x-test-role': role };
-      for (const path of ['', '/anios', '/programas', '/intermediarios?region=99', '/A26D0001']) {
+      for (const path of ['', '/anios', '/programas?anio=2026', '/intermediarios?region=99', '/A26D0001']) {
         assert.equal((await fetch(url + path, { headers })).status, 200);
       }
       assert.deepEqual(intermediarios.mock.calls.at(-1).arguments, [1]);
@@ -218,12 +194,12 @@ test('API autenticada ADMIN/MINISTERIO solo permite GET y expone errores', async
       assert.equal((await fetch(url + '?anio=abc', { headers })).status, 400);
       for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
         for (const path of ['', '/A26D0001']) {
-          assert.equal((await fetch(url + path, { method, headers })).status, 404);
+          assert.equal((await fetch(url + path, { method, headers })).status, method === 'POST' && path === '' ? 403 : 404);
         }
       }
     }
     service.programas.mock.mockImplementation(async () => { throw Object.assign(new Error('Catalogo no disponible'), { statusCode: 503 }); });
-    assert.equal((await fetch(url + '/programas', { headers: { 'x-test-role': 'ADMIN' } })).status, 503);
+    assert.equal((await fetch(url + '/programas?anio=2026', { headers: { 'x-test-role': 'ADMIN' } })).status, 503);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

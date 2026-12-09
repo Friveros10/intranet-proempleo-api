@@ -21,12 +21,30 @@ const asociaciones = `
   SELECT fol_dec, fol_pro, est_decpro FROM dbo.DECPRO
   UNION ALL SELECT fol_dec, fol_pro, est_decpro FROM dbo.decpro_proempleo
 `;
+const decretosUnificados = `
+  SELECT d.fol_dec, COALESCE(CASE WHEN d.reg_dec > 0 THEN d.reg_dec END, i.reg_int) reg_dec,
+    d.obs_dec, d.mon_dec, d.est_dec, d.origen
+  FROM (
+    SELECT fol_dec, reg_dec, obs_dec, mon_dec, est_dec, CONVERT(VARCHAR(50), rutint_dec) rut, 'legacy' origen FROM dbo.DECRETOS
+    UNION ALL SELECT fol_dec, reg_dec, obs_dec, mon_dec, est_dec, CONVERT(VARCHAR(50), rutint_dec), 'proempleo' FROM dbo.decretos_proempleo
+  ) d
+  OUTER APPLY (
+    SELECT TOP (1) candidato.reg_int FROM (
+      SELECT rut_int, reg_int, 'legacy' origen FROM dbo.INTERMEDIARIOS
+      UNION ALL SELECT rut_int, reg_int, 'proempleo' FROM dbo.intermediarios_proempleo
+    ) candidato
+    WHERE CONVERT(VARCHAR(50), candidato.rut_int) =
+      LTRIM(RTRIM(REPLACE(LEFT(d.rut, CHARINDEX('-', d.rut + '-') - 1), '.', '')))
+    ORDER BY CASE WHEN candidato.origen = d.origen THEN 0 ELSE 1 END
+  ) i
+`;
 const datosProyecto = `
-  SELECT fol_pro, nom_pro, com_pro, emp_pro, mon_pro, ano_pro, mes_pro, est_pro, 1 prioridad FROM dbo.PROYECTOS
-  UNION ALL SELECT fol_pro, nom_pro, com_pro, emp_pro, mon_pro, ano_pro, mes_pro, est_pro, 0 FROM dbo.proyectos_proempleo
+  SELECT fol_pro, nom_pro, reg_pro, com_pro, emp_pro, mon_pro, ano_pro, mes_pro, est_pro, 1 prioridad FROM dbo.PROYECTOS
+  UNION ALL SELECT fol_pro, nom_pro, reg_pro, com_pro, emp_pro, mon_pro, ano_pro, mes_pro, est_pro, 0 FROM dbo.proyectos_proempleo
 `;
 type Decreto = {
   fol_dec: string;
+  reg_dec: number | null;
   obs_dec: string | null;
   mon_dec: string;
   origen: string;
@@ -34,6 +52,7 @@ type Decreto = {
 type Proyecto = {
   folio: number;
   nombre: string;
+  region: number | null;
   comuna: string | null;
   beneficiarios: number | null;
   decretado: string;
@@ -63,20 +82,21 @@ const baseProyectos = `
       WHERE ISNULL(t.estado, '') <> 'ELIMINADO'
       GROUP BY t.folio
     ), datos AS (
-    SELECT a.fol_pro folio, RTRIM(p.nom_pro) nombre, RTRIM(c.nom_com) comuna, p.emp_pro beneficiarios,
+    SELECT a.fol_pro folio, RTRIM(p.nom_pro) nombre, p.reg_pro region, RTRIM(c.nom_com) comuna, p.emp_pro beneficiarios,
       p.ano_pro anio, p.mes_pro mes,
       CONVERT(VARCHAR(40), p.montoProyecto) decretado,
       CONVERT(VARCHAR(40), ISNULL(t.transferido, 0)) transferido,
       CONVERT(VARCHAR(40), p.montoProyecto - ISNULL(t.transferido, 0)) saldo
     FROM asociados a
     CROSS APPLY (
-      SELECT TOP (1) nom_pro, com_pro, emp_pro, ano_pro, mes_pro,
+      SELECT TOP (1) nom_pro, reg_pro, com_pro, emp_pro, ano_pro, mes_pro,
         CAST(ISNULL(mon_pro, 0) AS DECIMAL(38,0)) montoProyecto
       FROM proyectos
       WHERE fol_pro = a.fol_pro AND ISNULL(est_pro, '') <> 'ELIMINADO' ORDER BY prioridad
     ) p
     LEFT JOIN dbo.COMUNAS c ON c.cod_com = p.com_pro
     LEFT JOIN totales t ON t.folio = a.fol_pro
+    WHERE (:region IS NULL OR p.reg_pro = :region)
     )`;
 
 const baseTransferencias = `
@@ -95,7 +115,7 @@ const baseTransferencias = `
         AND EXISTS (SELECT 1 FROM propias p WHERE p.folio = t.folio)
       GROUP BY t.folio
     ), datos AS (
-      SELECT t.folio, RTRIM(p.nom_pro) nombre, RTRIM(c.nom_com) comuna, p.emp_pro beneficiarios,
+      SELECT t.folio, RTRIM(p.nom_pro) nombre, p.reg_pro region, RTRIM(c.nom_com) comuna, p.emp_pro beneficiarios,
         YEAR(t.fechaEfectiva) anio, MONTH(t.fechaEfectiva) mes, CONVERT(CHAR(10), t.fechaEfectiva, 23) fecha,
         t.id, t.origen, t.correlativo, RTRIM(t.fol_dec) decreto, RTRIM(t.estado) estado, RTRIM(t.observaciones) observaciones,
         CONVERT(VARCHAR(40), p.montoProyecto) decretado, CONVERT(VARCHAR(40), importes.otrasTransferencias) transferido,
@@ -103,7 +123,7 @@ const baseTransferencias = `
         CONVERT(VARCHAR(40), p.montoProyecto - importes.otrasTransferencias) saldo
       FROM propias t
       OUTER APPLY (
-        SELECT TOP (1) nom_pro, com_pro, emp_pro,
+        SELECT TOP (1) nom_pro, reg_pro, com_pro, emp_pro,
           CAST(ISNULL(mon_pro, 0) AS DECIMAL(38,0)) montoProyecto
         FROM proyectos
         WHERE fol_pro = t.folio
@@ -112,13 +132,14 @@ const baseTransferencias = `
       LEFT JOIN dbo.COMUNAS c ON c.cod_com = p.com_pro
       LEFT JOIN totales s ON s.folio = t.folio
       CROSS APPLY (SELECT ISNULL(s.transferido, 0) - ISNULL(CAST(t.monto AS DECIMAL(38,0)), 0) otrasTransferencias) importes
+      WHERE (:region IS NULL OR p.reg_pro = :region)
     )`;
 
 async function paginar<T extends object>(
   base: string,
   orden: string,
   filtros: FiltrosTransferencias,
-  alcance: Record<string, string | null>,
+  alcance: Record<string, string | number | null>,
 ) {
   const { page, folio, comuna, anio, mes } = filtros;
   const limit = 20;
@@ -190,16 +211,20 @@ async function paginar<T extends object>(
 }
 
 export const transferenciasRepository = {
-  async decretosDelOrdinario(ordinario: string) {
+  async decretosDelOrdinario(ordinario: string, region?: number) {
     const decretos = await sequelize.query<{ fol_dec: string }>(
       `
-      WITH transferencias AS (${transferencias})
+      WITH transferencias AS (${transferencias}), decretos AS (${decretosUnificados})
       SELECT DISTINCT RTRIM(fol_dec) fol_dec FROM transferencias
       WHERE ordinario = :ordinario AND NULLIF(RTRIM(fol_dec), '') IS NOT NULL
         AND ISNULL(estado, '') <> 'ELIMINADO'
+        AND (:region IS NULL OR :region = (
+          SELECT TOP (1) d.reg_dec FROM decretos d WHERE d.fol_dec = transferencias.fol_dec
+            AND ISNULL(d.est_dec, '') <> 'ELIMINADO' ORDER BY d.origen DESC
+        ))
       ORDER BY fol_dec
     `,
-      { replacements: { ordinario }, type: QueryTypes.SELECT },
+      { replacements: { ordinario, region: region ?? null }, type: QueryTypes.SELECT },
     );
     return decretos.map(({ fol_dec }) => fol_dec);
   },
@@ -207,11 +232,8 @@ export const transferenciasRepository = {
   async buscarDecreto(decreto: string, transaction?: Transaction) {
     return sequelize.query<Decreto>(
       `
-      WITH decretos AS (
-        SELECT fol_dec, obs_dec, mon_dec, est_dec, 'legacy' origen FROM dbo.DECRETOS
-        UNION ALL SELECT fol_dec, obs_dec, mon_dec, est_dec, 'proempleo' FROM dbo.decretos_proempleo
-      )
-      SELECT RTRIM(fol_dec) fol_dec, obs_dec, CONVERT(VARCHAR(40), mon_dec) mon_dec, origen
+      WITH decretos AS (${decretosUnificados})
+      SELECT RTRIM(fol_dec) fol_dec, reg_dec, obs_dec, CONVERT(VARCHAR(40), mon_dec) mon_dec, origen
       FROM decretos WHERE fol_dec = :decreto AND ISNULL(est_dec, '') <> 'ELIMINADO'
       ORDER BY origen DESC
     `,
@@ -219,26 +241,27 @@ export const transferenciasRepository = {
     );
   },
 
-  proyectos(decreto: string, filtros: FiltrosTransferencias) {
+  proyectos(decreto: string, filtros: FiltrosTransferencias, region?: number) {
     return paginar<Proyecto>(baseProyectos, "folio", filtros, {
       decreto,
       folio: null,
+      region: region ?? null,
     });
   },
 
-  realizadas(ordinario: string, filtros: ListarTransferenciasQuery) {
+  realizadas(ordinario: string, filtros: ListarTransferenciasQuery, region?: number) {
     return paginar<TransferenciaListado>(
       baseTransferencias,
       "fecha DESC, folio, correlativo DESC, origen, decreto",
       filtros,
-      { ordinario, decreto: filtros.decreto ?? null },
+      { ordinario, decreto: filtros.decreto ?? null, region: region ?? null },
     );
   },
 
   async obtenerRealizada(ordinario: string, id: number, transaction?: Transaction) {
     const [fila] = await sequelize.query<TransferenciaListado>(`
       ${baseTransferencias} SELECT * FROM datos WHERE id = :id
-    `, { type: QueryTypes.SELECT, replacements: { ordinario, id, decreto: null }, transaction });
+    `, { type: QueryTypes.SELECT, replacements: { ordinario, id, decreto: null, region: null }, transaction });
     return fila ?? null;
   },
 
@@ -258,7 +281,7 @@ export const transferenciasRepository = {
     const [proyecto] = await sequelize.query<Proyecto>(
       `${baseProyectos} SELECT * FROM datos`,
       {
-        replacements: { decreto, folio },
+        replacements: { decreto, folio, region: null },
         type: QueryTypes.SELECT,
         transaction,
       },

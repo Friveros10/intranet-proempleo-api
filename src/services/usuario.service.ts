@@ -1,4 +1,4 @@
-import { usuarioSicapRepository } from "../repositories/sicap/usuarioSicap.repository";
+import { usuarioSicapRepository, AlcanceUsuarios } from "../repositories/sicap/usuarioSicap.repository";
 import { RolSicapModel } from "../models/RolSicap.model";
 import {
   toSafeUsuarioSicap,
@@ -8,8 +8,7 @@ import { AppError } from "../utils/AppError";
 import { parseRut } from "../utils/rut";
 import { compararClaveUsuario, hashClaveUsuario } from "../utils/password";
 import { loginAttemptsTracker } from "../utils/loginAttempts";
-import { CORR_ROL_VALIDOS, esCorrRolValido } from "../constants/roles";
-import { Op } from "sequelize";
+
 import {
   ActualizarDatosPersonalesInput,
   CambiarClaveInput,
@@ -67,28 +66,31 @@ function usuarioSeguro(usuario: UsuarioSicapModel) {
 }
 
 export const usuarioService = {
-  async listar(page = 1) {
-    return usuarioSicapRepository.findAllPerfilesValidos(page);
+  async listar(page = 1, alcance?: AlcanceUsuarios) {
+    return usuarioSicapRepository.listar(page, alcance);
   },
 
-  async desactivar(rutUsuario: number) {
-    if (await usuarioSicapRepository.desactivar(rutUsuario)) return true;
+  async desactivar(rutUsuario: number, alcance?: AlcanceUsuarios) {
+    if (await usuarioSicapRepository.desactivar(rutUsuario, alcance)) return true;
     const usuario = await usuarioSicapRepository.findByRut(rutUsuario);
     if (!usuario) throw new AppError("Usuario no encontrado", 404);
+    if (alcance && (usuario.corr_rol !== alcance.corr_rol || usuario.reg_usu !== alcance.reg_usu)) {
+      throw new AppError("Usuario fuera de su perfil o región", 403);
+    }
     if (usuario.est_usu !== "INACTIVO") throw new AppError("Solo se puede desactivar un usuario activo", 409);
     return false;
   },
 
-  async resetearClave(rutUsuario: number) {
-    if (!await usuarioSicapRepository.cambiarClave(rutUsuario, "Proempleo.2027")) {
+  async resetearClave(rutUsuario: number, alcance?: AlcanceUsuarios) {
+    if (!await usuarioSicapRepository.cambiarClave(rutUsuario, "Proempleo.2027", undefined, alcance)) {
       throw new AppError("Usuario no encontrado", 404);
     }
     loginAttemptsTracker.resetear(rutUsuario);
   },
 
-  async listarRoles() {
+  async listarRoles(perfilId?: number) {
     return RolSicapModel.findAll({
-      where: { corr_rol: { [Op.in]: [...CORR_ROL_VALIDOS] } },
+      where: { est_rol: "ACTIVO", ...(perfilId === undefined ? {} : { corr_rol: perfilId }) },
       order: [["nom_rol", "ASC"]],
     });
   },
@@ -102,7 +104,7 @@ export const usuarioService = {
     }
 
     const rol = await RolSicapModel.findByPk(data.corr_rol);
-    if (!rol || !esCorrRolValido(rol.corr_rol)) {
+    if (rol?.est_rol !== "ACTIVO") {
       throw new AppError("El perfil seleccionado no es válido", 400);
     }
 

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { reemplazoBenProyectoController } from "../controllers/reemplazoBenProyecto.controller";
 import { requireAuth } from "../middlewares/auth.middleware";
-import { requirePermisos, requireRoles } from "../middlewares/rbac.middleware";
+import { requirePermisos } from "../middlewares/rbac.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import { errorCargaDocumentoReemplazo, uploadDocumentosReemplazoEnMemoria } from "../middlewares/upload.middleware";
 import {
@@ -11,13 +11,12 @@ import {
   listarReemplazoSchema,
   listarComunasReemplazoSchema,
 } from "../validations/reemplazoBenProyecto.validation";
-import { ROLES_CHECKLIST_REEMPLAZO } from "../constants/checklist.constants";
 import { asyncHandler } from "../utils/asyncHandler";
 
 const router = Router();
 
 router.use(requireAuth);
-router.get('/exportar', requirePermisos('REM_VERALL', 'REM_VERREG'), validate(listarReemplazoSchema), asyncHandler(reemplazoBenProyectoController.exportar));
+router.get('/exportar', requirePermisos('REM_EXP'), validate(listarReemplazoSchema), asyncHandler(reemplazoBenProyectoController.exportar));
 
 router.get(
   "/regiones",
@@ -61,13 +60,13 @@ router.patch(
 );
 router.patch(
   "/checklist",
-  requireRoles(...ROLES_CHECKLIST_REEMPLAZO),
+  requirePermisos("REM_CHECK"),
   validate(actualizarChecklistReemplazoSchema),
   asyncHandler(reemplazoBenProyectoController.actualizarChecklist),
 );
 router.delete(
   "/:id",
-  requireRoles("ADMIN"),
+  requirePermisos("REM_ELIM"),
   asyncHandler(reemplazoBenProyectoController.eliminar),
 );
 

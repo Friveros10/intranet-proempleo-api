@@ -1,3 +1,5 @@
+import { verificarRegion } from '../middlewares/alcanceRegional';
+import { transferenciasService } from './transferencias.service';
 import { Transaction } from "sequelize";
 import { sequelize } from "../database/sequelize";
 import { AppError } from "../utils/AppError";
@@ -14,8 +16,10 @@ async function obtenerGasto(id: number, origen: OrigenGasto, transaction?: Trans
 }
 
 export const revisionGastoService = {
-  async obtener(id: number, origen: OrigenGasto) {
+  async obtener(id: number, origen: OrigenGasto, region?: number) {
     const gasto = await obtenerGasto(id, origen);
+    verificarRegion(region, gasto.region);
+    if (region !== undefined) await transferenciasService.buscarDecreto(gasto.decreto, region);
     const editable = !await repo.destinoAmbiguo([id], origen);
     return { gasto, estados: estadosObservacion, editable, observaciones: await repo.listar(id, origen, editable) };
   },

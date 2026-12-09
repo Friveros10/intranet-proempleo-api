@@ -1,7 +1,7 @@
 import { Response } from "express";
+import { decode } from "jsonwebtoken";
 import { env } from "../config/env";
 
-const ACCESS_TOKEN_MAX_AGE_MS = 60 * 60 * 1000; // 60 minutos
 const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 días
 
 export function setAuthCookies(
@@ -9,11 +9,16 @@ export function setAuthCookies(
   accessToken: string,
   refreshToken: string,
 ): void {
+  const payload = decode(accessToken);
+  if (!payload || typeof payload === "string" || typeof payload.exp !== "number") {
+    throw new Error("El token de acceso no tiene una fecha de expiración");
+  }
+
   res.cookie(env.cookies.accessTokenName, accessToken, {
     httpOnly: true,
     secure: env.isProduction,
     sameSite: "strict",
-    maxAge: ACCESS_TOKEN_MAX_AGE_MS,
+    maxAge: Math.max(0, payload.exp - Math.floor(Date.now() / 1000)) * 1000,
     path: "/",
   });
 

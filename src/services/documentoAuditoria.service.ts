@@ -57,7 +57,7 @@ async function obtenerVisible(
   const documento = await documentoAuditoriaRepository.obtener(id, transaction);
   if (!documento) throw new AppError("Ficha de auditoría no encontrada", 404);
   if (
-    !puedeVerTodasRegionesAuditoria(req.user!.roles) &&
+    !puedeVerTodasRegionesAuditoria(req.user!.permisos) &&
     documento.idRegion !== (await regionPerfil(req))
   ) {
     throw new AppError("No tiene acceso a documentos de otra región", 403);
@@ -102,7 +102,7 @@ export const documentoAuditoriaService = {
       Number(req.user!.sub),
     );
     const region = usuario?.reg_usu ?? null;
-    const global = puedeVerTodasRegionesAuditoria(req.user!.roles);
+    const global = puedeVerTodasRegionesAuditoria(req.user!.permisos);
     if (!global && !region)
       throw new AppError("El perfil no tiene una región asignada", 403);
     const regiones = await regionRepository.findAll();
@@ -121,7 +121,7 @@ export const documentoAuditoriaService = {
     ong?: string,
     rut?: string,
   ) {
-    const efectiva = puedeVerTodasRegionesAuditoria(req.user!.roles)
+    const efectiva = puedeVerTodasRegionesAuditoria(req.user!.permisos)
       ? region
       : await regionPerfil(req);
     return documentoAuditoriaRepository.listar(efectiva, page, ong, rut);

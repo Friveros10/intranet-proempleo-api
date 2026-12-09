@@ -10,10 +10,10 @@ export const ordinariosService = {
     return repository.listar(query);
   },
 
-  async obtener(ordinario: string) {
+  async obtener(ordinario: string, region?: number) {
     const ficha = await repository.obtener(ordinario);
     if (!ficha) throw new AppError('Ordinario no encontrado.', 404);
-    const decretos = await transferenciasRepository.decretosDelOrdinario(ordinario);
+    const decretos = await transferenciasRepository.decretosDelOrdinario(ordinario, region);
     return { ...ficha, decretos };
   },
 

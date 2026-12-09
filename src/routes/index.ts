@@ -25,7 +25,10 @@ import ordinariosRoutes from './ordinarios.routes';
 import detalleGastosRoutes from './detalleGastos.routes';
 import detalleReintegrosRoutes from './detalleReintegros.routes';
 
+import perfilesRoutes from './perfiles.routes';
+
 const router = Router();
+router.use('/perfiles', perfilesRoutes);
 router.use('/encuesta', encuestaRoutes);
 router.use('/dashboard', dashboardRoutes);
 

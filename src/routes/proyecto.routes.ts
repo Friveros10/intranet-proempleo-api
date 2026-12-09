@@ -4,7 +4,7 @@ import { limitarRegionProyectos } from "../middlewares/proyectosRegion.middlewar
 import { proyectoController } from "../controllers/proyecto.controller";
 import { proyectosController as controller } from "../controllers/proyectos.controller";
 import { requireAuth } from "../middlewares/auth.middleware";
-import { requirePermisos, requireRoles } from "../middlewares/rbac.middleware";
+import { requirePerfilAdmin, requirePermisos } from "../middlewares/rbac.middleware";
 import { validate } from "../middlewares/validate.middleware";
 import { asyncHandler } from "../utils/asyncHandler";
 import {
@@ -49,14 +49,11 @@ router.get(
   asyncHandler(proyectoController.buscarPorFolio),
 );
 
-// Administración de proyectos (tabla paralela proyectos_proempleo), solo ADMIN/MINISTERIO.
-const admin = requireRoles("ADMIN", "MINISTERIO", "INTENDENCIA");
-router.use(admin, asyncHandler(limitarRegionProyectos));
-const administrarPostergaciones = requireRoles("ADMIN", "MINISTERIO");
 const auditoriaPostergaciones = { modulo: "POSTERGACION_LISTADO", entidad: "BENPROPOS" };
 router.get(
   "/postergaciones/decretos",
-  administrarPostergaciones,
+  requirePerfilAdmin,
+  requirePermisos("POS_VER"),
   asyncHandler(async (req, res) => {
     const { folio } = buscarPostergacionesSchema.parse(req.query);
     res.json(await postergacionListadoRepository.buscarDecreto(folio));
@@ -64,7 +61,8 @@ router.get(
 );
 router.get(
   "/postergaciones",
-  administrarPostergaciones,
+  requirePerfilAdmin,
+  requirePermisos("POS_VER"),
   asyncHandler(async (req, res) => {
     const { folio, page } = listarPostergacionesSchema.parse(req.query);
     res.json(await postergacionListadoRepository.listar(page, folio));
@@ -72,7 +70,8 @@ router.get(
 );
 router.post(
   "/postergaciones",
-  administrarPostergaciones,
+  requirePerfilAdmin,
+  requirePermisos("POS_CREAR"),
   asyncHandler(async (req, res) => {
     const datos = guardarPostergacionSchema.parse(req.body);
     const plazo = plazoOrdinario(datos.anio, datos.mes);
@@ -98,7 +97,8 @@ router.post(
 );
 router.delete(
   "/postergaciones/:id",
-  administrarPostergaciones,
+  requirePerfilAdmin,
+  requirePermisos("POS_ANULAR"),
   asyncHandler(async (req, res) => {
     const { id } = idPostergacionSchema.parse(req.params);
     const registro = await postergacionListadoRepository.anular(
@@ -115,141 +115,143 @@ router.delete(
     res.json({ id: registro.id });
   }),
 );
+router.use(asyncHandler(limitarRegionProyectos));
+
 router.get(
   "/",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(listarProyectosSchema),
   asyncHandler(controller.listar),
 );
-router.get("/banco", admin, asyncHandler(controller.banco));
-router.get("/detalle-gastos", admin, asyncHandler(controller.detalleGastos));
-router.get("/anios", admin, asyncHandler(controller.anios));
+router.get("/banco", requirePermisos("PRO_VER"), asyncHandler(controller.banco));
+router.get("/detalle-gastos", requirePermisos("PRO_VER", "GAS_VER", "REI_VER", "GAS_CREAR", "REI_CREAR"), asyncHandler(controller.detalleGastos));
+router.get("/anios", requirePermisos("PRO_VER"), asyncHandler(controller.anios));
 router.get(
   "/filtros",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(listarProyectosSchema),
   asyncHandler(controller.opcionesFiltros),
 );
-router.get("/regiones", admin, asyncHandler(controller.regiones));
+router.get("/regiones", requirePermisos("PRO_VER"), asyncHandler(controller.regiones));
 router.get(
   "/ciudades",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(ciudadesSchema),
   asyncHandler(controller.ciudades),
 );
 router.get(
   "/comunas",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(comunasSchema),
   asyncHandler(controller.comunas),
 );
 router.get(
   "/intermediarios",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(catalogoPorComunaSchema),
   asyncHandler(controller.intermediarios),
 );
 router.get(
   "/ejecutores",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(catalogoPorComunaSchema),
   asyncHandler(controller.ejecutores),
 );
 router.get(
   "/responsables",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(catalogoPorComunaSchema),
   asyncHandler(controller.responsables),
 );
 router.post(
   "/responsables",
-  admin,
+  requirePermisos("PRO_RESP"),
   validate(guardarResponsableSchema),
   asyncHandler(controller.crearResponsable),
 );
-router.get("/proximo-folio", admin, asyncHandler(controller.proximoFolio));
+router.get("/proximo-folio", requirePermisos("PRO_VER"), asyncHandler(controller.proximoFolio));
 router.post(
   "/",
-  admin,
+  requirePermisos("PRO_CREAR"),
   validate(guardarProyectoSchema),
   asyncHandler(controller.crear),
 );
 router.put(
   "/proempleo/:folio",
-  admin,
+  requirePermisos("PRO_EDIT"),
   validate(obtenerProyectoSchema),
   validate(guardarProyectoSchema),
   asyncHandler(controller.actualizar),
 );
 router.patch(
   "/proempleo/:folio/estado",
-  admin,
+  requirePermisos("PRO_ESTADO", "PRO_AUT", "PRO_APROB"),
   validate(cambiarEstadoProyectoSchema),
   asyncHandler(controller.cambiarEstado),
 );
 router.delete(
   "/proempleo/:folio",
-  requireRoles("ADMIN"),
+  requirePermisos("PRO_ELIM"),
   validate(eliminarProyectoSchema),
   asyncHandler(controller.eliminar),
 );
 router.get(
   "/:folio/resumen",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(obtenerProyectoSchema),
   asyncHandler(controller.resumen),
 );
 router.get(
   "/:folio/beneficiarios",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(listarBeneficiariosProyectoSchema),
   asyncHandler(controller.beneficiarios),
 );
 router.get(
   "/:folio/beneficiarios/buscar",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(buscarBeneficiarioProyectoSchema),
   asyncHandler(controller.buscarBeneficiario),
 );
 router.post(
   "/:folio/beneficiarios",
-  admin,
+  requirePermisos("PRO_VINC"),
   validate(agregarBeneficiarioProyectoSchema),
   asyncHandler(controller.agregarBeneficiario),
 );
 router.get(
   "/:folio/beneficiarios/vincular-mes-anterior",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(previsualizarVinculacionSchema),
   asyncHandler(controller.previsualizarVinculacion),
 );
 router.post(
   "/:folio/beneficiarios/vincular-mes-anterior",
-  admin,
+  requirePermisos("PRO_VINC"),
   validate(vincularBeneficiariosSchema),
   asyncHandler(controller.vincularBeneficiarios),
 );
 router.patch(
   "/:folio/beneficiarios/:rut/horario",
-  admin,
+  requirePermisos("PRO_HOR"),
   validate(actualizarHorarioBeneficiarioSchema),
   asyncHandler(controller.actualizarHorarioBeneficiario),
 );
 router.delete(
   "/:folio/beneficiarios/:rut",
-  admin,
+  requirePermisos("PRO_DESV"),
   validate(eliminarBeneficiarioProyectoSchema),
   asyncHandler(controller.eliminarBeneficiario),
 );
 router.get(
   "/:folio/gastos",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(obtenerProyectoSchema),
   asyncHandler(controller.gastos),
 );
 router.get(
   "/:folio",
-  admin,
+  requirePermisos("PRO_VER"),
   validate(obtenerProyectoSchema),
   asyncHandler(controller.obtener),
 );

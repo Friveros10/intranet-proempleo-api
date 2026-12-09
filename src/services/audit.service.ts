@@ -1,13 +1,13 @@
 import { auditLogRepository } from '../repositories/auditLog.repository';
 import { AuditLog, AuditPerfilNotificacion } from '../models/AuditLog.model';
 import { usuarioSicapRepository } from '../repositories/sicap/usuarioSicap.repository';
-import { AppError } from '../utils/AppError';
+import { PERFIL_ADMIN, PERFIL_DELEGACION, PERFIL_MINISTERIO } from '../constants/permisos';
 
-function obtenerPerfilNotificaciones(roles: string[]): AuditPerfilNotificacion {
-  if (roles.includes('ADMIN')) return 'ADMIN';
-  if (roles.includes('MINISTERIO')) return 'MINISTERIO';
-  if (roles.includes('INTENDENCIA')) return 'INTENDENCIA';
-  throw new AppError('No tiene acceso a notificaciones', 403);
+function obtenerPerfilNotificaciones(perfilId: number): AuditPerfilNotificacion | null {
+  if (perfilId === PERFIL_ADMIN) return 'ADMIN';
+  if (perfilId === PERFIL_MINISTERIO) return 'MINISTERIO';
+  if (perfilId === PERFIL_DELEGACION) return 'INTENDENCIA';
+  return null;
 }
 
 async function obtenerRegionSiAplica(usuarioId: string, perfil: AuditPerfilNotificacion): Promise<number | null> {
@@ -21,14 +21,16 @@ export const auditService = {
     return usuarioId ? auditLogRepository.findByUsuarioId(usuarioId) : auditLogRepository.findAll();
   },
 
-  async listarNotificaciones(usuarioId: string, roles: string[]): Promise<AuditLog[]> {
-    const perfil = obtenerPerfilNotificaciones(roles);
+  async listarNotificaciones(usuarioId: string, perfilId: number): Promise<AuditLog[]> {
+    const perfil = obtenerPerfilNotificaciones(perfilId);
+    if (!perfil) return [];
     const regionUsuario = await obtenerRegionSiAplica(usuarioId, perfil);
     return auditLogRepository.listarNotificaciones(perfil, regionUsuario);
   },
 
-  async marcarNotificacionesVistas(usuarioId: string, roles: string[]): Promise<{ actualizadas: number }> {
-    const perfil = obtenerPerfilNotificaciones(roles);
+  async marcarNotificacionesVistas(usuarioId: string, perfilId: number): Promise<{ actualizadas: number }> {
+    const perfil = obtenerPerfilNotificaciones(perfilId);
+    if (!perfil) return { actualizadas: 0 };
     const regionUsuario = await obtenerRegionSiAplica(usuarioId, perfil);
     const actualizadas = await auditLogRepository.marcarNotificacionesVistas(perfil, regionUsuario);
     return { actualizadas };

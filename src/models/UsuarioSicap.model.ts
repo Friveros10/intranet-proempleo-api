@@ -1,3 +1,4 @@
+import type { RolSicapModel } from './RolSicap.model';
 import { DataTypes, Model, Optional } from 'sequelize';
 import { sequelize } from '../database/sequelize';
 
@@ -41,6 +42,7 @@ type UsuarioSicapCreation = Optional<UsuarioSicap,
 >;
 
 export class UsuarioSicapModel extends Model<UsuarioSicap, UsuarioSicapCreation> implements UsuarioSicap {
+  declare rol?: RolSicapModel;
   declare rut_usu: number;
   declare log_usu: string;
   declare dig_usu: string;

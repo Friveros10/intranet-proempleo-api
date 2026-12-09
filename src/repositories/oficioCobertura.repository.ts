@@ -7,6 +7,9 @@ import { TIPO_COBERTURA } from '../validations/oficioCobertura.validation';
 import type { CrearOrdinarioInput, GuardarCoberturasInput, ListarOrdinariosQuery } from '../validations/oficioCobertura.validation';
 
 const LIMIT = 20;
+const regionHistorica = `(SELECT CASE WHEN MIN(c.cod_reg) = MAX(c.cod_reg)
+    AND COUNT(*) = COUNT(NULLIF(c.cod_reg, 0)) THEN MIN(c.cod_reg) END
+  FROM dbo.OFICIOCOB c WHERE RTRIM(c.ord_ofi) = RTRIM(o.ord_ofi))`;
 
 const marcos = `SELECT corr_mar, ano_mar, nombre_mar, est_mar FROM dbo.MARCO
   UNION ALL SELECT corr_mar, ano_mar, nombre_mar, est_mar FROM dbo.marco_proempleo`;
@@ -26,14 +29,15 @@ export type OrdinarioDetalle = OrdOficob & { [K in keyof PeriodoOrdinario]: numb
 type Fila = OrdinarioListado & { total: number; totalPages: number; pagina: number; fila: number | null };
 
 export const oficioCoberturaRepository = {
-  async listar({ folio, origen, page }: ListarOrdinariosQuery) {
+  async listar({ folio, origen, page }: ListarOrdinariosQuery, region?: number) {
     const filtros = [
       ...(folio ? ['RTRIM(ord_ofi) LIKE :folio'] : []),
       ...(origen === undefined ? [] : ['origen = :origen']),
+      ...(region === undefined ? [] : ['cod_region = :region']),
     ];
     const rows = await sequelize.query<Fila>(`
       WITH unificados AS (
-        SELECT RTRIM(ord_ofi) AS ord_ofi, NULL AS ordext_ofi, fec_ofi, usu_cre, fec_cre, 'legacy' AS origen, CONVERT(INT, NULL) AS cod_region FROM dbo.ORDOFICOB
+        SELECT RTRIM(ord_ofi) AS ord_ofi, NULL AS ordext_ofi, fec_ofi, usu_cre, fec_cre, 'legacy' AS origen, ${regionHistorica} AS cod_region FROM dbo.ORDOFICOB o
         UNION ALL SELECT RTRIM(ord_ofi) AS ord_ofi, ordext_ofi, fec_ofi, usu_cre, fec_cre, 'proempleo' AS origen, cod_region FROM dbo.ordOficob_proempleo
       ),
       filtrados AS (SELECT * FROM unificados ${filtros.length ? `WHERE ${filtros.join(' AND ')}` : ''}),
@@ -45,18 +49,18 @@ export const oficioCoberturaRepository = {
         (SELECT COALESCE(SUM(c.ben_ofi), 0) FROM (
           SELECT cod_ciu, cod_com, NULLIF(LTRIM(RTRIM(jor_ofi)), '') AS jornada,
             LTRIM(RTRIM(tip_ofi)) AS tipo, ben_ofi
-          FROM dbo.OFICIOCOB WHERE RTRIM(ord_ofi) = n.ord_ofi
+          FROM dbo.OFICIOCOB WHERE RTRIM(ord_ofi) = n.ord_ofi AND (:region IS NULL OR cod_reg = :region)
           UNION
           SELECT cod_ciu, cod_com, NULLIF(LTRIM(RTRIM(jor_ofi)), ''),
             LTRIM(RTRIM(tip_ofi)), ben_ofi
-          FROM dbo.oficiocob_proempleo WHERE RTRIM(ord_ofi) = n.ord_ofi
+          FROM dbo.oficiocob_proempleo WHERE RTRIM(ord_ofi) = n.ord_ofi AND (:region IS NULL OR cod_reg = :region)
         ) c) AS totalCoberturas
       FROM meta m LEFT JOIN numerados n
         ON n.fila BETWEEN ((m.pagina - 1) * :limite + 1) AND (m.pagina * :limite)
       LEFT JOIN dbo.REGIONES r ON r.cod_region = n.cod_region
       ORDER BY n.fila`, {
       type: QueryTypes.SELECT,
-      replacements: { folio: `%${folio?.replace(/[\\%_[\]]/g, '[$&]') ?? ''}%`, origen, pagina: page, limite: LIMIT },
+      replacements: { folio: `%${folio?.replace(/[\\%_[\]]/g, '[$&]') ?? ''}%`, origen, pagina: page, limite: LIMIT, region: region ?? null },
     });
     const meta = rows[0];
     const data = rows.filter((row) => row.fila !== null).map(({ total, totalPages, pagina, fila, ...ordinario }) => ordinario);
@@ -120,8 +124,8 @@ export const oficioCoberturaRepository = {
   async buscarOrdinario(folio: string, transaction?: Transaction): Promise<OrdinarioDetalle | null> {
     const rows = await sequelize.query<OrdinarioDetalle>(`
       SELECT u.ord_ofi, u.ordext_ofi, u.fec_ofi, u.usu_cre, u.fec_cre, u.origen, u.cod_region, u.ano_ofi, u.mes_desde, u.mes_hasta, r.Nom_region AS nom_region FROM (
-        SELECT RTRIM(ord_ofi) AS ord_ofi, NULL AS ordext_ofi, fec_ofi, usu_cre, fec_cre, 'legacy' AS origen, CONVERT(INT, NULL) AS cod_region, NULL AS ano_ofi, NULL AS mes_desde, NULL AS mes_hasta
-        FROM dbo.ORDOFICOB WHERE ord_ofi = :folio
+        SELECT RTRIM(ord_ofi) AS ord_ofi, NULL AS ordext_ofi, fec_ofi, usu_cre, fec_cre, 'legacy' AS origen, ${regionHistorica} AS cod_region, NULL AS ano_ofi, NULL AS mes_desde, NULL AS mes_hasta
+        FROM dbo.ORDOFICOB o WHERE ord_ofi = :folio
         UNION ALL SELECT RTRIM(ord_ofi) AS ord_ofi, ordext_ofi, fec_ofi, usu_cre, fec_cre, 'proempleo' AS origen, cod_region, ano_ofi, mes_desde, mes_hasta
         FROM dbo.ordOficob_proempleo ${transaction ? 'WITH (UPDLOCK, HOLDLOCK)' : ''} WHERE ord_ofi = :folio
       ) u LEFT JOIN dbo.REGIONES r ON r.cod_region = u.cod_region

@@ -102,10 +102,10 @@ async function obtenerContextoUsuario(
 
 function aplicarVisibilidadChecklist(
   reemplazo: ReemplazoBenProyectoModel,
-  rolesUsuario: string[],
+  permisosUsuario: string[],
 ) {
   const data = reemplazo.toJSON() as unknown as Record<string, unknown>;
-  if (!puedeGestionarChecklist(rolesUsuario)) {
+  if (!puedeGestionarChecklist(permisosUsuario)) {
     for (const campo of CAMPOS_CHECKLIST_REEMPLAZO) delete data[campo];
   }
   return data;
@@ -117,7 +117,7 @@ export const reemplazoBenProyectoService = {
   async listar(
     filtros: ReemplazoFiltros,
     rutUsuario: number,
-    rolesUsuario: string[] = [],
+    permisosUsuario: string[] = [],
   ) {
     const contexto = await obtenerContextoUsuario(rutUsuario);
     const region = contexto.puedeVerTodasLasRegiones
@@ -128,7 +128,7 @@ export const reemplazoBenProyectoService = {
       region: region ?? undefined,
     });
     return reemplazos.map((reemplazo) =>
-      aplicarVisibilidadChecklist(reemplazo, rolesUsuario),
+      aplicarVisibilidadChecklist(reemplazo, permisosUsuario),
     );
   },
 
@@ -151,7 +151,7 @@ export const reemplazoBenProyectoService = {
   async obtenerPorId(
     id: number,
     rutUsuario: number,
-    rolesUsuario: string[] = [],
+    permisosUsuario: string[] = [],
   ) {
     const reemplazo = await reemplazoBenProyectoRepository.findById(id);
     if (!reemplazo) {
@@ -166,7 +166,7 @@ export const reemplazoBenProyectoService = {
       throw new AppError("No tiene acceso a este registro", 403);
     }
 
-    return aplicarVisibilidadChecklist(reemplazo, rolesUsuario);
+    return aplicarVisibilidadChecklist(reemplazo, permisosUsuario);
   },
 
   // Crea la solicitud, el beneficiario nuevo (si no existe) y los documentos, todo junto
@@ -355,7 +355,7 @@ export const reemplazoBenProyectoService = {
   ) {
     const contexto = await obtenerContextoUsuario(rutUsuario);
     const permisoRequerido =
-      status === "aprobado" ? PERMISO_APROBAR : PERMISO_RECHAZAR;
+      status === "rechazado" ? PERMISO_RECHAZAR : PERMISO_APROBAR;
     if (!contexto.permisos.includes(permisoRequerido)) {
       throw new AppError("No tiene permisos para realizar esta acción", 403);
     }

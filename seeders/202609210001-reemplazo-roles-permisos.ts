@@ -139,6 +139,7 @@ async function seedRolMenu(codigoACorrMen: Map<string, number>): Promise<void> {
 }
 
 export async function up(): Promise<void> {
+  if (await MenuModel.findOne({ where: { cod_men: "CFG_ROLES" } })) return;
   await seedRoles();
   const codigoACorrMen = await seedMenus();
   await seedRolMenu(codigoACorrMen);

@@ -19,7 +19,7 @@ type Fila = {
 };
 
 export const detalleReintegrosRepository = {
-  async listar({ decreto, anio, mes, page }: ListarReintegrosQuery) {
+  async listar({ decreto, anio, mes, page }: ListarReintegrosQuery, region?: number) {
     const limit = 20;
     const filas = await sequelize.query<Fila & { fila: number | null; total: number; totalPages: number; pagina: number }>(`
       WITH reintegros AS (${reintegros}), filtrados AS (
@@ -29,7 +29,7 @@ export const detalleReintegrosRepository = {
           RTRIM(ord_detrei) ordinario, CONVERT(CHAR(10), fecord_detrei, 23) fechaOrdinario,
           cod_region region, origen, ROW_NUMBER() OVER (ORDER BY corr_detrei DESC, origen) fila
         FROM reintegros
-        WHERE fol_dec = :decreto AND ano_detrei = :anio AND mes_detrei = :mes AND ISNULL(est_detrei, '') <> 'ELIMINADO'
+        WHERE fol_dec = :decreto AND ano_detrei = :anio AND mes_detrei = :mes AND ISNULL(est_detrei, '') <> 'ELIMINADO' AND (:region IS NULL OR cod_region = :region)
       ), totales AS (
         SELECT COUNT(*) total, CASE WHEN COUNT(*) = 0 THEN 1 ELSE (COUNT(*) - 1) / :limit + 1 END totalPages
         FROM filtrados
@@ -56,7 +56,7 @@ export const detalleReintegrosRepository = {
         ) ejecutor ORDER BY CASE WHEN ejecutor.origen = p.origen THEN 0 ELSE 1 END, ejecutor.nom_eje
       ) e
       ORDER BY f.fila
-    `, { type: QueryTypes.SELECT, replacements: { decreto, anio, mes, page, limit } });
+    `, { type: QueryTypes.SELECT, replacements: { decreto, anio, mes, page, limit, region: region ?? null } });
     const { total, totalPages, pagina } = filas[0];
     return {
       data: filas.filter((fila) => fila.fila !== null).map(({ fila, total, totalPages, pagina, ...data }) => data),

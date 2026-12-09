@@ -1,5 +1,6 @@
 import { sequelize } from '../database/sequelize';
 import { AppError } from '../utils/AppError';
+import { verificarRegion } from '../middlewares/alcanceRegional';
 import { oficioCoberturaRepository as repository } from '../repositories/oficioCobertura.repository';
 import { TIPO_COBERTURA } from '../validations/oficioCobertura.validation';
 import type { CrearOrdinarioInput, GuardarCoberturasInput, ListarOrdinariosQuery } from '../validations/oficioCobertura.validation';
@@ -15,8 +16,8 @@ function clave(codCom: number, jornada: string | null, tipo: string | null, mes:
 }
 
 export const oficioCoberturaService = {
-  listar(query: ListarOrdinariosQuery) {
-    return repository.listar(query);
+  listar(query: ListarOrdinariosQuery, region?: number) {
+    return repository.listar(query, region);
   },
 
   regiones() {
@@ -39,10 +40,12 @@ export const oficioCoberturaService = {
     return repository.programasAnios();
   },
 
-  async buscarOrdinario(folio: string) {
+  async buscarOrdinario(folio: string, region?: number) {
     const ordinario = await repository.buscarOrdinario(folio);
     if (!ordinario) throw new AppError('No existe un ordinario con ese folio', 404);
-    return { ...ordinario, coberturas: await repository.coberturas(ordinario.ord_ofi) };
+    verificarRegion(region, ordinario.cod_region);
+    const coberturas = await repository.coberturas(ordinario.ord_ofi);
+    return { ...ordinario, coberturas: region === undefined ? coberturas : coberturas.filter((cobertura) => cobertura.cod_reg === region) };
   },
 
   async crearOrdinario(data: CrearOrdinarioInput, usuario: string) {
@@ -61,10 +64,11 @@ export const oficioCoberturaService = {
     });
   },
 
-  async guardarCoberturas(data: GuardarCoberturasInput) {
+  async guardarCoberturas(data: GuardarCoberturasInput, region?: number) {
     const datosGuardados = await sequelize.transaction(async (transaction) => {
       const ordinario = await repository.buscarOrdinario(data.ord_ofi, transaction);
       if (!ordinario) throw new AppError('No existe un ordinario con ese folio', 404);
+      verificarRegion(region, ordinario.cod_region);
       if (ordinario.origen !== 'proempleo') {
         throw new AppError('Solo se pueden agregar coberturas a ordinarios de ProEmpleo', 400);
       }

@@ -133,7 +133,8 @@ test('API autoriza ADMIN/MINISTERIO; escrituras solo en ProEmpleo, legacy solo l
   const auth = require('../src/middlewares/auth.middleware');
   mock.method(auth, 'requireAuth', (req, _res, next) => {
     if (!req.headers['x-test-role']) return next(Object.assign(new Error('No autenticado'), { statusCode: 401 }));
-    req.user = { sub: '1', roles: [req.headers['x-test-role']] };
+    const permisos = ['ADMIN', 'MINISTERIO'].includes(req.headers['x-test-role']) ? ["MAR_VER","MAR_CREAR","MAR_EDIT"] : [];
+    req.user = { sub: '1', permisos };
     next();
   });
   mock.method(service, 'listar', async () => ({ data: [], pagination: { total: 0 } }));

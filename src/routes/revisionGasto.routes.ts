@@ -1,3 +1,4 @@
+import { requirePermisos } from "../middlewares/rbac.middleware";
 import { Router } from "express";
 import { revisionGastoController as controller } from "../controllers/revisionGasto.controller";
 import { validate } from "../middlewares/validate.middleware";
@@ -9,9 +10,9 @@ import {
 
 const router = Router({ mergeParams: true });
 
-router.get("/", validate(consultarRevisionSchema), asyncHandler(controller.obtener));
-router.post("/", validate(guardarObservacionSchema), asyncHandler(controller.guardar));
-router.patch("/:observacionId", validate(actualizarObservacionSchema), asyncHandler(controller.actualizar));
-router.delete("/:observacionId", validate(eliminarObservacionSchema), asyncHandler(controller.eliminar));
+router.get("/", requirePermisos("GAS_VER"), validate(consultarRevisionSchema), asyncHandler(controller.obtener));
+router.post("/", requirePermisos("GAS_REV"), validate(guardarObservacionSchema), asyncHandler(controller.guardar));
+router.patch("/:observacionId", requirePermisos("GAS_REV"), validate(actualizarObservacionSchema), asyncHandler(controller.actualizar));
+router.delete("/:observacionId", requirePermisos("GAS_REV"), validate(eliminarObservacionSchema), asyncHandler(controller.eliminar));
 
 export default router;

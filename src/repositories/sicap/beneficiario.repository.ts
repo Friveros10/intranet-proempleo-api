@@ -589,6 +589,7 @@ export const beneficiarioRepository = {
       }
       throw new AppError("Beneficiario no encontrado", 404);
     }
+    if (proempleo.status <= 0) throw new AppError("El beneficiario no está activo", 409);
     return proempleo;
   },
 
