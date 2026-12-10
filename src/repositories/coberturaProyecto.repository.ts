@@ -100,9 +100,9 @@ export const coberturaProyectoRepository = {
     return sequelize.query<CoberturaProyectoDisponible>(
       `
       WITH oficios AS (
-        SELECT RTRIM(ord_ofi) ord_ofi, fec_ofi, 'legacy' origen_oficio FROM dbo.ORDOFICOB WITH (HOLDLOCK)
+        SELECT RTRIM(ord_ofi) ord_ofi, fec_ofi, 'legacy' origen_oficio, CAST(0 AS BIT) coberturaAdmin FROM dbo.ORDOFICOB WITH (HOLDLOCK)
         UNION ALL
-        SELECT RTRIM(ord_ofi), fec_ofi, 'proempleo' FROM dbo.ordOficob_proempleo WITH (HOLDLOCK)
+        SELECT RTRIM(ord_ofi), fec_ofi, 'proempleo', coberturaAdmin FROM dbo.ordOficob_proempleo WITH (HOLDLOCK)
       ), coberturas AS (
         SELECT corr_ofi, RTRIM(ord_ofi) ord_ofi, ano_ofi, Mes_ofi, ben_ofi, cod_reg, cod_com, jor_ofi,
           'legacy' origen_cobertura FROM dbo.OFICIOCOB WITH (HOLDLOCK)
@@ -114,7 +114,8 @@ export const coberturaProyectoRepository = {
           DENSE_RANK() OVER (PARTITION BY c.ano_ofi, c.Mes_ofi
             ORDER BY o.fec_ofi DESC, o.ord_ofi DESC, o.origen_oficio DESC) prioridad
         FROM coberturas c JOIN oficios o ON o.ord_ofi = c.ord_ofi
-        WHERE c.cod_reg = :region AND c.cod_com = :comuna
+        WHERE o.coberturaAdmin = :coberturaAdmin
+          AND c.cod_reg = :region AND c.cod_com = :comuna
           AND c.ano_ofi * 100 + c.Mes_ofi BETWEEN :desde AND :hasta
       )
       SELECT corr_ofi, ord_ofi, origen_cobertura, origen_oficio, ano_ofi, Mes_ofi, ben_ofi, RTRIM(jor_ofi) jor_ofi
@@ -125,6 +126,7 @@ export const coberturaProyectoRepository = {
           region: data.reg_pro,
           comuna: data.com_pro,
           jornada: data.jor_pro,
+          coberturaAdmin: Number(data.coberturaAdmin ?? false),
           desde: Number(data.fecini_pro.slice(0, 7).replace("-", "")),
           hasta: Number(data.fecter_pro.slice(0, 7).replace("-", "")),
         },

@@ -27,7 +27,7 @@ export const coberturaProyectoService = {
         );
         const region = await repository.nombreRegion(data.reg_pro, transaction);
         throw new AppError(
-          `No existe un oficio de cobertura vigente para la región ${region}, comuna ${comuna}, en el período ${periodo}, con jornada ${data.jor_pro}`,
+          `No existe un oficio de cobertura${data.coberturaAdmin ? " administrativa" : ""} vigente para la región ${region}, comuna ${comuna}, en el período ${periodo}, con jornada ${data.jor_pro}`,
           400,
         );
       }

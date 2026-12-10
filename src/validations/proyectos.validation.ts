@@ -252,7 +252,8 @@ export const guardarProyectoSchema = z.object({
   body: z
     .object({
       fol_pro: z.number().int().positive().max(2147483647),
-      banco_pro: z.number().int().positive().max(2147483647),
+      banco_pro: z.number().int().positive().max(2147483647).nullable(),
+      coberturaAdmin: z.boolean().default(false),
       ano_pro: z.number().int().min(1900).max(3000),
       rutint_pro: z.number().int().positive().max(2147483647),
       ruteje_pro: z.number().int().positive().max(2147483647),
@@ -274,6 +275,10 @@ export const guardarProyectoSchema = z.object({
       gastos: z.array(gastoSchema).default([]),
     })
     .strict()
+    .refine((body) => body.coberturaAdmin === (body.banco_pro === null), {
+      message: "Selecciona un proyecto del banco o la opción de gastos de personal y administración",
+      path: ["banco_pro"],
+    })
     .refine((body) => body.fecter_pro >= body.fecini_pro, {
       message: "La fecha hasta no puede ser anterior a la fecha desde",
       path: ["fecter_pro"],

@@ -32,6 +32,7 @@ export const crearOrdinarioSchema = z.object({
     ord_ofi: z.string().trim().regex(/^A\d{1,2}O\d{1,4}$/, 'Usa el formato A + hasta 2 dígitos + O + hasta 4 dígitos'),
     ordext_ofi: z.string().trim().max(50).nullish().transform((valor) => valor || null),
     cod_region: id, ...camposPeriodo,
+    coberturaAdmin: z.boolean().default(false),
   }).strict().refine(periodoValido, errorPeriodo),
 });
 

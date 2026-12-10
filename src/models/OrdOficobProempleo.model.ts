@@ -6,6 +6,7 @@ import type { OrdOficob } from './OrdOficob.model';
 // (la región queda fija en el ordinario nuevo). Sin FK ni índices adicionales.
 export interface OrdOficobProempleo extends OrdOficob {
   ordext_ofi: string | null;
+  coberturaAdmin: boolean;
   cod_region: number;
   ano_ofi: number | null;
   mes_desde: number | null;
@@ -15,6 +16,7 @@ export interface OrdOficobProempleo extends OrdOficob {
 export class OrdOficobProempleoModel extends Model<OrdOficobProempleo> implements OrdOficobProempleo {
   declare ord_ofi: string;
   declare ordext_ofi: string | null;
+  declare coberturaAdmin: boolean;
   declare cod_region: number;
   declare ano_ofi: number | null;
   declare mes_desde: number | null;
@@ -27,6 +29,7 @@ export class OrdOficobProempleoModel extends Model<OrdOficobProempleo> implement
 OrdOficobProempleoModel.init({
   ord_ofi: { type: 'CHAR(10)', primaryKey: true },
   ordext_ofi: { type: DataTypes.STRING(50), allowNull: true },
+  coberturaAdmin: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   cod_region: { type: DataTypes.INTEGER, allowNull: false },
   ano_ofi: DataTypes.INTEGER,
   mes_desde: DataTypes.INTEGER,

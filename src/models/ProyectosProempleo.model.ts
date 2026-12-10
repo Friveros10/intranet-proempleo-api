@@ -58,6 +58,7 @@ export interface ProyectoProempleo {
   Dir_pro: string | null;
   Latitud: number | null;
   Longitud: number | null;
+  coberturaAdmin: boolean;
   banco_pro: number | null;
 }
 
@@ -113,6 +114,7 @@ export class ProyectosProempleoModel extends Model<ProyectoProempleo> implements
   declare Dir_pro: string | null;
   declare Latitud: number | null;
   declare Longitud: number | null;
+  declare coberturaAdmin: boolean;
   declare banco_pro: number | null;
 }
 
@@ -168,5 +170,6 @@ ProyectosProempleoModel.init({
   Dir_pro: { type: 'VARCHAR(100)', allowNull: true },
   Latitud: { type: DataTypes.FLOAT, allowNull: true },
   Longitud: { type: DataTypes.FLOAT, allowNull: true },
+  coberturaAdmin: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   banco_pro: { type: DataTypes.INTEGER, allowNull: true },
 }, { sequelize, tableName: 'proyectos_proempleo', schema: 'dbo', timestamps: false });

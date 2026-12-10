@@ -365,6 +365,7 @@ export const proyectosRepository = {
     const rows = await sequelize.query<
       ProyectoListado & {
         banco_sel: number | null;
+        coberturaAdmin: boolean;
         categoriaBanco: string | null;
         alcanceBanco: string | null;
         dig_int: string | null;
@@ -385,6 +386,7 @@ export const proyectosRepository = {
       ejecutores AS (${unionEjecutores}),
       responsables AS (${unionResponsables})
       SELECT ${columnas}, ${esProempleo ? "p.banco_pro" : "NULL"} AS banco_sel, :origen AS origen,
+        ${esProempleo ? "p.coberturaAdmin" : "CAST(0 AS BIT)"} AS coberturaAdmin,
         ${esProempleo ? "b.categoria" : "NULL"} AS categoriaBanco,
         ${esProempleo ? "b.alcance" : "NULL"} AS alcanceBanco,
         ${esProempleo ? "p.estado_proyecto" : "N'Aprobado'"} AS estado_proyecto,
@@ -875,12 +877,12 @@ export const proyectosRepository = {
       `
       INSERT INTO dbo.proyectos_proempleo
         (fol_pro, nom_pro, rutint_pro, ruteje_pro, reg_pro, ciu_pro, com_pro, obj_pro, imp_pro,
-         mes_pro, emp_pro, fecini_pro, fecter_pro, rutres_pro, mon_pro, jor_pro, ano_pro, banco_pro,
+         mes_pro, emp_pro, fecini_pro, fecter_pro, rutres_pro, mon_pro, jor_pro, ano_pro, banco_pro, coberturaAdmin,
          subtitulo_mar, item_mar, linea_mar, corr_mar, est_pro, usu_cre, fec_cre)
       VALUES
         (:folio, :nombre, :intermediario, :ejecutor, :region, :ciudad, :comuna, :objetivo, :impacto,
          :meses, :beneficiarios, DATEFROMPARTS(:iniAnio, :iniMes, :iniDia), DATEFROMPARTS(:terAnio, :terMes, :terDia),
-         :responsable, :monto, :jornada, :anio, :banco,
+         :responsable, :monto, :jornada, :anio, :banco, :coberturaAdmin,
          0, 0, 0, 0, 'ACTIVO', :usuario, GETDATE())`,
       {
         type: QueryTypes.INSERT,
@@ -907,6 +909,7 @@ export const proyectosRepository = {
           jornada: data.jor_pro,
           anio: data.ano_pro,
           banco: data.banco_pro,
+          coberturaAdmin: Number(data.coberturaAdmin ?? false),
           usuario,
         },
         transaction,
@@ -932,6 +935,7 @@ export const proyectosRepository = {
         mes_pro = :meses, emp_pro = :beneficiarios,
         fecini_pro = DATEFROMPARTS(:iniAnio, :iniMes, :iniDia), fecter_pro = DATEFROMPARTS(:terAnio, :terMes, :terDia),
         rutres_pro = :responsable, mon_pro = :monto, jor_pro = :jornada, ano_pro = :anio, banco_pro = :banco,
+        coberturaAdmin = :coberturaAdmin,
         usu_mod = :usuario, fec_mod = GETDATE()
       WHERE fol_pro = :folio`,
       {
@@ -959,6 +963,7 @@ export const proyectosRepository = {
           jornada: data.jor_pro,
           anio: data.ano_pro,
           banco: data.banco_pro,
+          coberturaAdmin: Number(data.coberturaAdmin ?? false),
           usuario,
         },
         transaction,

@@ -99,6 +99,8 @@ export function mesesAproximados(desde: string, hasta: string): number {
   return Math.max(1, Math.round(dias / DIAS_POR_MES));
 }
 
+const NOMBRE_PROYECTO_ADMIN = "GASTOS DE PERSONAL Y DE ADMINISTRACIÓN";
+
 async function nombreBanco(
   id: number,
   transaction: Transaction,
@@ -796,7 +798,9 @@ export const proyectosService = {
       if (await repository.existeFolio(data.fol_pro, transaction)) {
         throw new AppError("Ya existe un proyecto con ese folio", 409);
       }
-      const nombre = await nombreBanco(data.banco_pro, transaction);
+      const nombre = data.banco_pro === null
+        ? NOMBRE_PROYECTO_ADMIN
+        : await nombreBanco(data.banco_pro, transaction);
       const coberturas = await coberturaProyectoService.validar(
         data,
         transaction,
@@ -878,10 +882,12 @@ export const proyectosService = {
             );
           }
         }
-        const nombre =
-          actual.banco_pro === data.banco_pro
+        let nombre = NOMBRE_PROYECTO_ADMIN;
+        if (data.banco_pro !== null) {
+          nombre = actual.banco_pro === data.banco_pro
             ? actual.nom_pro
             : await nombreBanco(data.banco_pro, transaction);
+        }
         const coberturas = await coberturaProyectoService.validar(
           data,
           transaction,

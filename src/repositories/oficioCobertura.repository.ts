@@ -23,9 +23,9 @@ export type CoberturaOficio = Omit<OficioCobertura, 'mon_ofi'> & {
 export type CoberturaExistente = {
   cod_com: number; jor_ofi: string | null; tip_ofi: string | null; Mes_ofi: number | null; ano_ofi: number | null;
 };
-export type OrdinarioListado = OrdOficob & { ordext_ofi: string | null; origen: OrigenMarco; totalCoberturas: number; cod_region: number | null; nom_region: string | null };
+export type OrdinarioListado = OrdOficob & { coberturaAdmin: boolean; ordext_ofi: string | null; origen: OrigenMarco; totalCoberturas: number; cod_region: number | null; nom_region: string | null };
 export type PeriodoOrdinario = { ano_ofi: number; mes_desde: number; mes_hasta: number };
-export type OrdinarioDetalle = OrdOficob & { [K in keyof PeriodoOrdinario]: number | null } & { ordext_ofi: string | null; origen: OrigenMarco; cod_region: number | null; nom_region: string | null };
+export type OrdinarioDetalle = OrdOficob & { [K in keyof PeriodoOrdinario]: number | null } & { coberturaAdmin: boolean; ordext_ofi: string | null; origen: OrigenMarco; cod_region: number | null; nom_region: string | null };
 type Fila = OrdinarioListado & { total: number; totalPages: number; pagina: number; fila: number | null };
 
 export const oficioCoberturaRepository = {
@@ -37,8 +37,8 @@ export const oficioCoberturaRepository = {
     ];
     const rows = await sequelize.query<Fila>(`
       WITH unificados AS (
-        SELECT RTRIM(ord_ofi) AS ord_ofi, NULL AS ordext_ofi, fec_ofi, usu_cre, fec_cre, 'legacy' AS origen, ${regionHistorica} AS cod_region FROM dbo.ORDOFICOB o
-        UNION ALL SELECT RTRIM(ord_ofi) AS ord_ofi, ordext_ofi, fec_ofi, usu_cre, fec_cre, 'proempleo' AS origen, cod_region FROM dbo.ordOficob_proempleo
+        SELECT RTRIM(ord_ofi) AS ord_ofi, NULL AS ordext_ofi, fec_ofi, usu_cre, fec_cre, 'legacy' AS origen, ${regionHistorica} AS cod_region, CAST(0 AS BIT) AS coberturaAdmin FROM dbo.ORDOFICOB o
+        UNION ALL SELECT RTRIM(ord_ofi) AS ord_ofi, ordext_ofi, fec_ofi, usu_cre, fec_cre, 'proempleo' AS origen, cod_region, coberturaAdmin FROM dbo.ordOficob_proempleo
       ),
       filtrados AS (SELECT * FROM unificados ${filtros.length ? `WHERE ${filtros.join(' AND ')}` : ''}),
       numerados AS (SELECT *, ROW_NUMBER() OVER (ORDER BY fec_cre DESC, ord_ofi ASC, origen ASC) fila FROM filtrados),
@@ -123,10 +123,10 @@ export const oficioCoberturaRepository = {
 
   async buscarOrdinario(folio: string, transaction?: Transaction): Promise<OrdinarioDetalle | null> {
     const rows = await sequelize.query<OrdinarioDetalle>(`
-      SELECT u.ord_ofi, u.ordext_ofi, u.fec_ofi, u.usu_cre, u.fec_cre, u.origen, u.cod_region, u.ano_ofi, u.mes_desde, u.mes_hasta, r.Nom_region AS nom_region FROM (
-        SELECT RTRIM(ord_ofi) AS ord_ofi, NULL AS ordext_ofi, fec_ofi, usu_cre, fec_cre, 'legacy' AS origen, ${regionHistorica} AS cod_region, NULL AS ano_ofi, NULL AS mes_desde, NULL AS mes_hasta
+      SELECT u.ord_ofi, u.ordext_ofi, u.fec_ofi, u.usu_cre, u.fec_cre, u.origen, u.cod_region, u.ano_ofi, u.mes_desde, u.mes_hasta, u.coberturaAdmin, r.Nom_region AS nom_region FROM (
+        SELECT RTRIM(ord_ofi) AS ord_ofi, NULL AS ordext_ofi, fec_ofi, usu_cre, fec_cre, 'legacy' AS origen, ${regionHistorica} AS cod_region, NULL AS ano_ofi, NULL AS mes_desde, NULL AS mes_hasta, CAST(0 AS BIT) AS coberturaAdmin
         FROM dbo.ORDOFICOB o WHERE ord_ofi = :folio
-        UNION ALL SELECT RTRIM(ord_ofi) AS ord_ofi, ordext_ofi, fec_ofi, usu_cre, fec_cre, 'proempleo' AS origen, cod_region, ano_ofi, mes_desde, mes_hasta
+        UNION ALL SELECT RTRIM(ord_ofi) AS ord_ofi, ordext_ofi, fec_ofi, usu_cre, fec_cre, 'proempleo' AS origen, cod_region, ano_ofi, mes_desde, mes_hasta, coberturaAdmin
         FROM dbo.ordOficob_proempleo ${transaction ? 'WITH (UPDLOCK, HOLDLOCK)' : ''} WHERE ord_ofi = :folio
       ) u LEFT JOIN dbo.REGIONES r ON r.cod_region = u.cod_region
       WHERE u.ord_ofi = :folio`,
@@ -143,9 +143,9 @@ export const oficioCoberturaRepository = {
 
   async crearOrdinario(data: CrearOrdinarioInput, usuario: string, transaction: Transaction) {
     await sequelize.query(`
-      INSERT INTO dbo.ordOficob_proempleo (ord_ofi, ordext_ofi, cod_region, ano_ofi, mes_desde, mes_hasta, fec_ofi, usu_cre, fec_cre)
-      VALUES (:ord_ofi, :ordext_ofi, :cod_region, :ano_ofi, :mes_desde, :mes_hasta, GETDATE(), :usuario, GETDATE())`,
-    { replacements: { ...data, usuario }, transaction });
+      INSERT INTO dbo.ordOficob_proempleo (ord_ofi, ordext_ofi, cod_region, ano_ofi, mes_desde, mes_hasta, coberturaAdmin, fec_ofi, usu_cre, fec_cre)
+      VALUES (:ord_ofi, :ordext_ofi, :cod_region, :ano_ofi, :mes_desde, :mes_hasta, :coberturaAdmin, GETDATE(), :usuario, GETDATE())`,
+    { replacements: { ...data, coberturaAdmin: Number(data.coberturaAdmin ?? false), usuario }, transaction });
   },
 
   async fijarPeriodo(folio: string, periodo: PeriodoOrdinario, transaction: Transaction) {
