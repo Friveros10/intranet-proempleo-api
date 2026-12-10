@@ -18,7 +18,15 @@ export const dashboardService = {
     if (query.comuna !== undefined && !opciones.comunas.some((c) => c.codigo === query.comuna)) {
       throw new AppError('La comuna no pertenece a la región seleccionada', 403);
     }
-    const datos = await repository.obtener({ ...query, region });
+    const accesos = {
+      marco: global && permisos.includes('MAR_VER'),
+      decretos: permisos.includes('DEC_VER'),
+      gastos: permisos.includes('GAS_VER') && (permisos.includes('FIN_GLOBAL') || !global),
+    };
+    const filtros = { ...query, region };
+    const datos = Object.values(accesos).some(Boolean)
+      ? await repository.obtener(filtros, accesos)
+      : await repository.obtener(filtros);
     return { ...datos, opciones, filtros: { anio: query.anio, mes: query.mes, region: region ?? null, comuna: query.comuna ?? null }, puedeFiltrarRegion: global };
   },
 };

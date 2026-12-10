@@ -8,7 +8,7 @@ declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
-      user?: AccessTokenPayload & { perfilId: number; permisos: string[] };
+      user?: AccessTokenPayload & { perfilId: number; permisos: string[]; log_usu: string };
     }
   }
 }
@@ -35,6 +35,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     }
     req.user = {
       ...usuario,
+      log_usu: actual.log_usu,
       roles: actual.rol.nom_rol ? [actual.rol.nom_rol] : [],
       perfilId: actual.corr_rol,
       permisos: await usuarioSicapRepository.getPermisosDePerfil(actual.corr_rol),

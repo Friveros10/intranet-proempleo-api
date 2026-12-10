@@ -1,13 +1,14 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../database/sequelize';
 import type { DashboardQuery } from '../validations/dashboard.validation';
+import { analiticaDashboardSql, finanzasDashboardSql, type FilaDashboard } from './dashboardAnalitica.sql';
 
 // Cada folio y cada asignación mensual se cuentan una vez; ProEmpleo prevalece
 // sobre legacy cuando ambas fuentes contienen el mismo identificador.
 const base = `WITH proyectosBase AS (
-  SELECT fol_pro, nom_pro, reg_pro, com_pro, emp_pro, fecini_pro, fecter_pro, est_pro, 'legacy' origen FROM dbo.PROYECTOS
+  SELECT fol_pro, nom_pro, reg_pro, com_pro, emp_pro, fecini_pro, fecter_pro, est_pro, ruteje_pro, CAST(jor_pro AS varchar(15)) jor_pro, 'legacy' origen FROM dbo.PROYECTOS
   UNION ALL
-  SELECT fol_pro, nom_pro, reg_pro, com_pro, emp_pro, fecini_pro, fecter_pro, est_pro, 'proempleo' FROM dbo.proyectos_proempleo
+  SELECT fol_pro, nom_pro, reg_pro, com_pro, emp_pro, fecini_pro, fecter_pro, est_pro, ruteje_pro, jor_pro, 'proempleo' FROM dbo.proyectos_proempleo
 ), proyectosOrdenados AS (
   SELECT *, ROW_NUMBER() OVER (PARTITION BY fol_pro ORDER BY CASE origen WHEN 'proempleo' THEN 0 ELSE 1 END) prioridad FROM proyectosBase
 ), proyectos AS (
@@ -42,7 +43,7 @@ const base = `WITH proyectosBase AS (
 ), cupos AS (
   SELECT *, CASE WHEN capacidad > ejecucion THEN capacidad - ejecucion ELSE 0 END disponibles FROM ocupacion
 ), beneficiariosOrdenados AS (
-  SELECT rut_ben, status, statusFicha, est_ben,
+  SELECT rut_ben, status, statusFicha, est_ben, sex_ben, fecnac_ben,
     ROW_NUMBER() OVER (PARTITION BY rut_ben ORDER BY CASE origen WHEN 'proempleo' THEN 0 ELSE 1 END) prioridad
   FROM dbo.beneficiarios_consulta
 ), beneficiariosPeriodo AS (
@@ -84,7 +85,7 @@ export const dashboardRepository = {
     return { regiones, comunas, anios: anios.map((a) => a.anio) };
   },
 
-  async obtener(query: DashboardQuery) {
+  async obtener(query: DashboardQuery, accesos?: { marco: boolean; decretos: boolean; gastos: boolean }) {
     const { anio, mes, region, comuna, page } = query;
     const desde = `${anio}-${String(mes).padStart(2, '0')}-01`;
     const hasta = `${mes === 12 ? anio + 1 : anio}-${String(mes === 12 ? 1 : mes + 1).padStart(2, '0')}-01`;
@@ -122,6 +123,20 @@ export const dashboardRepository = {
       WHERE fila BETWEEN :primero AND :ultimo ORDER BY fila`, {
       type: QueryTypes.SELECT, replacements: { ...replacements, primero: (pagina - 1) * 10 + 1, ultimo: pagina * 10 },
     });
-    return { indicadores, proyectos, pagination: { page: pagina, total, totalPages, limit: 10 } };
+    const consultar = (sql: string, parametros = {}) => sequelize.query<FilaDashboard>(`${base}${sql}`, {
+      type: QueryTypes.SELECT, replacements: { ...replacements, ...parametros },
+    });
+    const [analitica, finanzas] = await Promise.all([
+      consultar(analiticaDashboardSql),
+      accesos ? consultar(finanzasDashboardSql, {
+        marco: Number(accesos.marco && region === undefined),
+        decretos: Number(accesos.decretos && comuna === undefined),
+        gastos: Number(accesos.gastos),
+      }) : Promise.resolve([]),
+    ]);
+    const series = [...analitica, ...finanzas].map((fila) => ({
+      ...fila, valor: Number(fila.valor), extra: fila.extra == null ? null : Number(fila.extra),
+    }));
+    return { indicadores, proyectos, series, pagination: { page: pagina, total, totalPages, limit: 10 } };
   },
 };
