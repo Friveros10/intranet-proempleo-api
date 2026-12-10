@@ -25,7 +25,9 @@ export const revisionGastoRepository = {
   async obtener(id: number, origen: OrigenGasto, transaction?: Transaction) {
     const [gasto] = await sequelize.query<GastoRevision>(`
       SELECT g.corr_detren correlativo, g.fol_pro folio, RTRIM(g.fol_dec) decreto,
-        g.mes_detren mes, g.ano_detren anio, RTRIM(p.nom_pro) proyecto, RTRIM(e.nom_eje) ejecutor,
+        COALESCE(MONTH(g.fecfac_detren), g.mes_detren) mes,
+        COALESCE(YEAR(g.fecfac_detren), g.ano_detren) anio,
+        RTRIM(p.nom_pro) proyecto, RTRIM(e.nom_eje) ejecutor,
         RTRIM(g.glo_detren) glosa, RTRIM(g.che_detren) cheque, CONVERT(VARCHAR(40), g.fac_detren) factura,
         RTRIM(g.egr_detren) egreso, CONVERT(CHAR(10), g.fecfac_detren, 23) fecha,
         g.cod_region region, RTRIM(r.Nom_region) nombreRegion, CONVERT(VARCHAR(40), g.mon_detren) monto
@@ -76,7 +78,9 @@ export const revisionGastoRepository = {
     if (alcance === "gasto") return [gasto.correlativo];
     const filas = await sequelize.query<{ id: number }>(`
       SELECT corr_detren id FROM ${tablaGastos[origen]}
-      WHERE fol_dec = :decreto AND fol_pro = :folio AND mes_detren = :mes AND ano_detren = :anio
+      WHERE fol_dec = :decreto AND fol_pro = :folio
+        AND COALESCE(MONTH(fecfac_detren), mes_detren) = :mes
+        AND COALESCE(YEAR(fecfac_detren), ano_detren) = :anio
         AND ISNULL(est_detren, '') <> 'ELIMINADO'
         ${alcance === "egreso" ? "AND RTRIM(egr_detren) = :egreso" : ""}
       ORDER BY corr_detren

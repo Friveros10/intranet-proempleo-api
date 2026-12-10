@@ -224,7 +224,10 @@ export const transferenciasRepository = {
         ))
       ORDER BY fol_dec
     `,
-      { replacements: { ordinario, region: region ?? null }, type: QueryTypes.SELECT },
+      {
+        replacements: { ordinario, region: region ?? null },
+        type: QueryTypes.SELECT,
+      },
     );
     return decretos.map(({ fol_dec }) => fol_dec);
   },
@@ -249,7 +252,11 @@ export const transferenciasRepository = {
     });
   },
 
-  realizadas(ordinario: string, filtros: ListarTransferenciasQuery, region?: number) {
+  realizadas(
+    ordinario: string,
+    filtros: ListarTransferenciasQuery,
+    region?: number,
+  ) {
     return paginar<TransferenciaListado>(
       baseTransferencias,
       "fecha DESC, folio, correlativo DESC, origen, decreto",
@@ -258,19 +265,48 @@ export const transferenciasRepository = {
     );
   },
 
-  async obtenerRealizada(ordinario: string, id: number, transaction?: Transaction) {
-    const [fila] = await sequelize.query<TransferenciaListado>(`
+  async obtenerRealizada(
+    ordinario: string,
+    id: number,
+    transaction?: Transaction,
+  ) {
+    const [fila] = await sequelize.query<TransferenciaListado>(
+      `
       ${baseTransferencias} SELECT * FROM datos WHERE id = :id
-    `, { type: QueryTypes.SELECT, replacements: { ordinario, id, decreto: null, region: null }, transaction });
+    `,
+      {
+        type: QueryTypes.SELECT,
+        replacements: { ordinario, id, decreto: null, region: null },
+        transaction,
+      },
+    );
     return fila ?? null;
   },
 
-  async actualizar(ordinario: string, id: number, data: EditarTransferenciaInput, usuario: string, transaction: Transaction) {
-    await sequelize.query(`
+  async actualizar(
+    ordinario: string,
+    id: number,
+    data: EditarTransferenciaInput,
+    usuario: string,
+    transaction: Transaction,
+  ) {
+    await sequelize.query(
+      `
       UPDATE ${tablaNueva} SET monto = :monto, observaciones = :observaciones,
         ultimo_usuario = :usuario, ultima_actualizacion = GETDATE()
       WHERE ordinario = :ordinario AND id = :id AND ISNULL(estado, '') <> 'ELIMINADO'
-    `, { replacements: { ...data, ordinario, id, usuario, observaciones: data.observaciones || null }, transaction });
+    `,
+      {
+        replacements: {
+          ...data,
+          ordinario,
+          id,
+          usuario,
+          observaciones: data.observaciones || null,
+        },
+        transaction,
+      },
+    );
   },
 
   async obtenerProyecto(
@@ -324,7 +360,17 @@ export const transferenciasRepository = {
         'VIGENTE', GETDATE(), :usuario, GETDATE(), CONVERT(DATE, :fechaPago, 23), :decreto, :observaciones
       FROM transferencias WHERE ordinario = :ordinario AND folio = :folio
     `,
-      { type: QueryTypes.SELECT, replacements: { ...data, ordinario, usuario, fechaPago, observaciones: data.observaciones || null }, transaction },
+      {
+        type: QueryTypes.SELECT,
+        replacements: {
+          ...data,
+          ordinario,
+          usuario,
+          fechaPago,
+          observaciones: data.observaciones || null,
+        },
+        transaction,
+      },
     );
     return creada;
   },

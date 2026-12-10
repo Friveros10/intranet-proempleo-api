@@ -59,7 +59,9 @@ export const detalleGastosRepository = {
           CONVERT(VARCHAR(40), mon_detren) monto, RTRIM(glo_detren) glosa, cod_region region, origen,
           CONVERT(CHAR(10), fecfac_detren, 23) fecfac_detren,
           ROW_NUMBER() OVER (ORDER BY corr_detren DESC, origen) fila
-        FROM gastos WHERE fol_dec = :decreto AND ano_detren = :anio AND mes_detren = :mes
+        FROM gastos WHERE fol_dec = :decreto
+          AND COALESCE(YEAR(fecfac_detren), ano_detren) = :anio
+          AND COALESCE(MONTH(fecfac_detren), mes_detren) = :mes
           AND ISNULL(est_detren, '') <> 'ELIMINADO' AND (:region IS NULL OR cod_region = :region)
       ), totales AS (
         SELECT COUNT(*) total,
@@ -195,7 +197,9 @@ export const detalleGastosRepository = {
     await sequelize.query(`
       UPDATE ${tablaNueva}
       SET usu_mod = :usuario, ${data ? 'mon_detren = :monto, glo_detren = :glosa' : "est_detren = 'ELIMINADO', fec_eli = GETDATE()"}
-        ${cambiarFecha ? ", fecfac_detren = CONVERT(DATE, :fecfac_detren, 23)" : ""}
+        ${cambiarFecha ? `, fecfac_detren = CONVERT(DATE, :fecfac_detren, 23),
+          mes_detren = MONTH(CONVERT(DATE, :fecfac_detren, 23)),
+          ano_detren = YEAR(CONVERT(DATE, :fecfac_detren, 23))` : ""}
         ${data?.cheque !== undefined ? ", che_detren = :cheque" : ""}
         ${data?.factura !== undefined ? ", fac_detren = :factura" : ""}
         ${data?.egreso !== undefined ? ", egr_detren = :egreso" : ""}
@@ -242,7 +246,6 @@ export const detalleGastosRepository = {
         type: QueryTypes.SELECT,
         replacements: {
           ...data, glosa: data.glosa || null, region: proyecto.region, usuario, marca: marcaAsiento,
-          fecfac_detren: data.fecfac_detren ?? null,
         },
         transaction,
       },
