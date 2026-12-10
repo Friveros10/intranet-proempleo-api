@@ -3,6 +3,7 @@ import { sequelize } from "../database/sequelize";
 import { DetRendicionModel } from "../models/DetRendicion.model";
 import { DetRendicionProempleoModel } from "../models/DetRendicionProempleo.model";
 import { guardarAcumulado, guardarPresupuesto, marcaAcumulado, marcaAsiento, montosProyectoSql } from "./montosProyecto.sql";
+import { transferenciasUnificadas } from "./transferencias.repository";
 import type {
   CrearDetalleGastoInput,
   EditarDetalleGastoInput,
@@ -38,7 +39,62 @@ const tablaNueva = `dbo.${DetRendicionProempleoModel.tableName}`;
 const columnas = `corr_detren, mes_detren, ano_detren, fol_dec, fol_pro, mon_detren,
   che_detren, fac_detren, egr_detren, glo_detren, cod_region, corr_itemgas, est_detren`;
 
+type ImportePeriodo = { mes: number; anio: number; monto: string };
+const periodoRendicionSql = `COALESCE(YEAR(fecfac_detren), ano_detren) * 100
+  + COALESCE(MONTH(fecfac_detren), mes_detren)`;
+
 export const detalleGastosRepository = {
+  async primerPeriodoSinSaldo(
+    folio: number,
+    nuevo: ImportePeriodo,
+    anterior: ImportePeriodo | null,
+    transaction: Transaction,
+  ) {
+    const [periodo] = await sequelize.query<{ periodo: number; faltante: string }>(`
+      WITH transferencias AS (${transferenciasUnificadas}), gastos AS (
+        SELECT ${columnas}, fecfac_detren FROM dbo.${DetRendicionModel.tableName} WHERE fol_pro = :folio
+        UNION ALL
+        SELECT ${columnas}, fecfac_detren FROM ${tablaNueva} WHERE fol_pro = :folio
+      ), movimientos AS (
+        SELECT YEAR(fec_trans) * 100 + MONTH(fec_trans) periodo,
+          CAST(monto AS DECIMAL(38,0)) saldo, CAST(0 AS DECIMAL(38,0)) cargo
+        FROM transferencias
+        WHERE folio = :folio AND fec_trans IS NOT NULL AND ISNULL(estado, '') <> 'ELIMINADO'
+        UNION ALL
+        SELECT ${periodoRendicionSql}, -CAST(mon_detren AS DECIMAL(38,0)), 0
+        FROM gastos
+        WHERE NULLIF(RTRIM(fol_dec), '') IS NOT NULL AND fol_dec <> '00000000'
+          AND ISNULL(est_detren, '') <> 'ELIMINADO'
+        UNION ALL SELECT :periodoNuevo, 0, CAST(:montoNuevo AS DECIMAL(38,0))
+        UNION ALL SELECT :periodoAnterior, 0, -CAST(:montoAnterior AS DECIMAL(38,0))
+        WHERE :periodoAnterior IS NOT NULL
+      ), meses AS (
+        SELECT periodo, SUM(saldo) saldo, SUM(cargo) cargo
+        FROM movimientos GROUP BY periodo
+      ), acumulados AS (
+        SELECT periodo,
+          SUM(saldo) OVER (ORDER BY periodo ROWS UNBOUNDED PRECEDING) saldo,
+          SUM(cargo) OVER (ORDER BY periodo ROWS UNBOUNDED PRECEDING) cargo
+        FROM meses
+      )
+      SELECT TOP (1) periodo, CONVERT(VARCHAR(40), cargo - saldo) faltante
+      FROM acumulados
+      WHERE cargo > 0 AND cargo > saldo
+      ORDER BY periodo
+    `, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        folio,
+        periodoNuevo: nuevo.anio * 100 + nuevo.mes,
+        montoNuevo: nuevo.monto,
+        periodoAnterior: anterior ? anterior.anio * 100 + anterior.mes : null,
+        montoAnterior: anterior?.monto ?? "0",
+      },
+      transaction,
+    });
+    return periodo ?? null;
+  },
+
   async listar({ decreto, anio, mes, page }: ListarDetalleGastosQuery, region?: number) {
     const limit = 20;
     const rows = await sequelize.query<
@@ -167,7 +223,8 @@ export const detalleGastosRepository = {
       cheque: string | null; factura: string; egreso: string | null;
     }>(`
       SELECT r.fol_pro folio, r.corr_itemgas item, CONVERT(VARCHAR(40), r.mon_detren) monto,
-        RTRIM(r.fol_dec) decreto, r.mes_detren mes, r.ano_detren anio, r.cod_region region,
+        RTRIM(r.fol_dec) decreto, COALESCE(MONTH(r.fecfac_detren), r.mes_detren) mes,
+        COALESCE(YEAR(r.fecfac_detren), r.ano_detren) anio, r.cod_region region,
         RTRIM(i.nom_itemGas) nombreItem, RTRIM(r.glo_detren) glosa,
         RTRIM(r.che_detren) cheque, CONVERT(VARCHAR(40), r.fac_detren) factura, RTRIM(r.egr_detren) egreso,
         CONVERT(CHAR(10), r.fecfac_detren, 23) fecfac_detren, RTRIM(r.est_detren) estado,

@@ -31,6 +31,21 @@ async function buscarProyecto(
   return { proyecto, items };
 }
 
+async function verificarSaldoTransferido(
+  ...args: Parameters<typeof repository.primerPeriodoSinSaldo>
+) {
+  const insuficiente = await repository.primerPeriodoSinSaldo(...args);
+  if (insuficiente) {
+    const mes = String(insuficiente.periodo % 100).padStart(2, "0");
+    const anio = Math.floor(insuficiente.periodo / 100);
+    const faltante = BigInt(insuficiente.faltante).toLocaleString("es-CL");
+    throw new AppError(
+      `El gasto supera el saldo de transferencias del proyecto en ${mes}/${anio}. Faltan $${faltante}.`,
+      409,
+    );
+  }
+}
+
 async function cambiarGasto(id: number, data: EditarDetalleGastoInput | null, usuario: string) {
   const referencia = await repository.obtenerProempleo(id);
   if (!referencia) throw new AppError("Gasto ProEmpleo no encontrado.", 404);
@@ -45,6 +60,12 @@ async function cambiarGasto(id: number, data: EditarDetalleGastoInput | null, us
       const item = (await repository.items(gasto, transaction)).find(({ id: itemId }) => itemId === gasto.item);
       if (!item || diferencia > BigInt(item.saldo)) {
         throw new AppError("El aumento supera el saldo disponible del ítem.", 409);
+      }
+    }
+    if (data) {
+      const [anio, mes] = data.fecfac_detren?.split("-").map(Number) ?? [gasto.anio, gasto.mes];
+      if (diferencia > 0n || anio * 100 + mes < gasto.anio * 100 + gasto.mes) {
+        await verificarSaldoTransferido(gasto.folio, { anio, mes, monto: data.monto }, gasto, transaction);
       }
     }
     if (gasto.asiento && diferencia !== 0n &&
@@ -89,6 +110,7 @@ export const detalleGastosService = {
             409,
           );
         }
+        await verificarSaldoTransferido(data.folio, data, null, transaction);
         const resultado = await repository.crear(data, proyecto, item, usuario, transaction);
         return { resultado, region: proyecto.region, nombreItem: item.nombre };
       },

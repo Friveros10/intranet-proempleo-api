@@ -13,7 +13,7 @@ import { ordinariosUnificados } from "./ordinarios.repository";
 const tablaNueva = `dbo.${TransferenciasProempleoModel.tableName}`;
 const columnas =
   "ordinario, folio, correlativo, monto, estado, fol_dec, fec_trans, observaciones";
-const transferencias = `
+export const transferenciasUnificadas = `
   SELECT ${columnas}, CAST(NULL AS INT) id, 'legacy' origen FROM dbo.${TransferenciasModel.tableName}
   UNION ALL SELECT ${columnas}, id, 'proempleo' FROM ${tablaNueva}
 `;
@@ -76,7 +76,7 @@ const baseProyectos = `
       SELECT DISTINCT fol_pro
       FROM asociaciones WHERE fol_dec = :decreto AND ISNULL(est_decpro, '') <> 'ELIMINADO'
         AND (:folio IS NULL OR fol_pro = :folio)
-    ), proyectos AS (${datosProyecto}), transferencias AS (${transferencias}), totales AS (
+    ), proyectos AS (${datosProyecto}), transferencias AS (${transferenciasUnificadas}), totales AS (
       SELECT t.folio, SUM(CAST(t.monto AS DECIMAL(38,0))) transferido
       FROM transferencias t INNER JOIN asociados a ON a.fol_pro = t.folio
       WHERE ISNULL(t.estado, '') <> 'ELIMINADO'
@@ -101,7 +101,7 @@ const baseProyectos = `
 
 const baseTransferencias = `
     WITH ordinarios AS (${ordinariosUnificados}),
-    proyectos AS (${datosProyecto}), transferencias AS (${transferencias}),
+    proyectos AS (${datosProyecto}), transferencias AS (${transferenciasUnificadas}),
     propias AS (
       SELECT t.*, COALESCE(t.fec_trans, o.fecha_pago) fechaEfectiva
       FROM transferencias t
@@ -214,7 +214,7 @@ export const transferenciasRepository = {
   async decretosDelOrdinario(ordinario: string, region?: number) {
     const decretos = await sequelize.query<{ fol_dec: string }>(
       `
-      WITH transferencias AS (${transferencias}), decretos AS (${decretosUnificados})
+      WITH transferencias AS (${transferenciasUnificadas}), decretos AS (${decretosUnificados})
       SELECT DISTINCT RTRIM(fol_dec) fol_dec FROM transferencias
       WHERE ordinario = :ordinario AND NULLIF(RTRIM(fol_dec), '') IS NOT NULL
         AND ISNULL(estado, '') <> 'ELIMINADO'
@@ -352,7 +352,7 @@ export const transferenciasRepository = {
   ) {
     const [creada] = await sequelize.query<{ id: number; correlativo: number }>(
       `
-      WITH transferencias AS (${transferencias})
+      WITH transferencias AS (${transferenciasUnificadas})
       INSERT INTO ${tablaNueva}
         (ordinario, folio, correlativo, monto, estado, ingreso, ultimo_usuario, ultima_actualizacion, fec_trans, fol_dec, observaciones)
       OUTPUT INSERTED.id AS id, INSERTED.correlativo AS correlativo

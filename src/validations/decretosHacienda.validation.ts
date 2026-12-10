@@ -50,7 +50,7 @@ export const guardarDecretoHaciendaSchema = z.object({
         .trim()
         .min(1)
         .max(50)
-        .regex(/^[^/\\?#\u0000-\u001f]+$/, "Folio inválido"),
+        .regex(/^[^/\\?#\u0000-\u001f]+$/, "Número de decreto inválido"),
       fec_dechac: fecha,
       mon_dechac: monto,
       obs_dechac: z.string().trim().max(200).nullable(),

@@ -48,7 +48,7 @@ export const glosasDecretoSchema = z.object({
 });
 export const guardarDecretoSchema = z.object({
   body: z.object({
-    fol_dec: z.string().regex(/^A\d{2}[DRESP]\d{1,4}$/, 'Folio inválido'),
+    fol_dec: z.string().regex(/^A\d{2}[DRESP]\d{1,4}$/, 'Número de decreto inválido'),
     folprov_dec: z.string().nullable(),
     ano_dec: z.number().int().min(1900).max(9998),
     fec_dec: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
@@ -68,7 +68,7 @@ export const guardarDecretoSchema = z.object({
     }).strict()).min(1).max(100),
   }).strict().superRefine((data, ctx) => {
     if ((data.fol_dec[3] === 'P' ? data.fol_dec : null) !== data.folprov_dec) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['folprov_dec'], message: 'El folio provisorio debe coincidir con el folio de tipo P' });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['folprov_dec'], message: 'El número de decreto provisorio debe coincidir con el número de tipo P' });
     }
   }).transform((data, ctx) => {
     const total = data.detalles.reduce((sum, detalle) => sum + BigInt(detalle.mon_decdet), 0n).toString();

@@ -108,7 +108,7 @@ export const decretosHaciendaService = {
   ) {
     if (data.fol_dechac !== folio)
       throw new AppError(
-        "El folio de un decreto existente no se puede cambiar",
+        "El número de un decreto existente no se puede cambiar",
         400,
       );
     return sequelize.transaction(async (transaction) => {

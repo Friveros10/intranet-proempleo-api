@@ -119,12 +119,12 @@ export const decretosService = {
   },
 
   async actualizar(folio: string, data: GuardarDecretoInput, usuario: string) {
-    if (data.fol_dec !== folio) throw new AppError('El folio no se puede modificar', 400);
+    if (data.fol_dec !== folio) throw new AppError('El número de decreto no se puede modificar', 400);
     await validarIntermediario(data.rutint_dec, Number(usuario));
     return sequelize.transaction(async (transaction) => {
       const decreto = await repository.obtener(folio, 'proempleo', transaction);
       if (!decreto) throw new AppError('Decreto no encontrado para modificar', 404);
-      if (data.folprov_dec !== decreto.folprov_dec) throw new AppError('El folio provisorio no se puede modificar', 400);
+      if (data.folprov_dec !== decreto.folprov_dec) throw new AppError('El número de decreto provisorio no se puede modificar', 400);
       const anteriores = await repository.detalles(folio, 'proempleo', transaction);
       await validarReferencias(data, transaction, decreto.ano_dec === data.ano_dec ? anteriores : []);
       await repository.actualizar(folio, data, usuario, transaction);
