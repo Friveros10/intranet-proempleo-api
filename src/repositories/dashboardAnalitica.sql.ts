@@ -1,92 +1,92 @@
 export type FilaDashboard = {
-  grupo: string; etiqueta: string; region: number | null;
-  serie: string | null; valor: number | string; extra: number | string | null;
+  grupo: string;
+  etiqueta: string;
+  region: number | null;
+  serie: string | null;
+  valor: number | string;
+  extra: number | string | null;
 };
 
-export const analiticaDashboardSql = `, activos AS (
-  SELECT a.rut_ben, p.reg_pro, p.com_pro, p.ruteje_pro,
+// El lote de Sequelize se ejecuta mediante sp_executesql. Las tablas temporales
+// quedan en el ámbito del lote, incluso cuando la conexión vuelve al pool.
+export const analiticaDashboardSql = (base: string) => `${base}
+SELECT a.rut_ben, p.reg_pro, p.com_pro, p.ruteje_pro,
     CASE WHEN RTRIM(p.jor_pro) LIKE '[0-9]%' THEN 'Código ' + RTRIM(p.jor_pro)
       ELSE COALESCE(NULLIF(LTRIM(RTRIM(p.jor_pro)), ''), 'Sin información') END jornada
-  FROM asignaciones a JOIN cupos c ON c.fol_pro = a.fol_pro
-  JOIN proyectos p ON p.fol_pro = c.fol_pro
-), personas AS (
-  SELECT DISTINCT rut_ben FROM activos
-), historial AS (
+INTO #dashboardActivos
+FROM asignaciones a JOIN proyectos p ON p.fol_pro = a.fol_pro
+WHERE p.fecini_pro < :hasta AND p.fecter_pro >= :desde
+  AND (p.est_pro IS NULL OR RTRIM(p.est_pro) <> 'CERRADO');
+
+SELECT DISTINCT rut_ben INTO #dashboardPersonas FROM #dashboardActivos;
+CREATE UNIQUE CLUSTERED INDEX IX_dashboardPersonas ON #dashboardPersonas (rut_ben);
+
+WITH historial AS (
   SELECT h.rut_ben, MIN(h.ano * 12 + h.mes) primerMes
   FROM (
     SELECT rut_ben, ano_BenPro ano, mes_benpro mes, est_benpro FROM dbo.BENPRO
     UNION ALL SELECT rut_ben, ano_BenPro, mes_benpro, est_benpro FROM dbo.benpro_proempleo
-  ) h JOIN personas p ON p.rut_ben = h.rut_ben
+  ) h JOIN #dashboardPersonas p ON p.rut_ben = h.rut_ben
   WHERE h.ano BETWEEN 1900 AND :anio AND h.mes BETWEEN 1 AND 12
     AND h.ano * 12 + h.mes <= :anio * 12 + :mes AND ISNULL(h.est_benpro, '') <> 'ELIMINADO'
   GROUP BY h.rut_ben
-), perfil AS (
-  SELECT p.rut_ben, CASE UPPER(LTRIM(RTRIM(b.sex_ben))) WHEN 'F' THEN 'Mujeres'
+), beneficiariosActivos AS (
+  SELECT b.rut_ben, b.sex_ben, b.fecnac_ben,
+    ROW_NUMBER() OVER (PARTITION BY b.rut_ben ORDER BY CASE b.origen WHEN 'proempleo' THEN 0 ELSE 1 END) prioridad
+  FROM dbo.beneficiarios_consulta b JOIN #dashboardPersonas p ON p.rut_ben = b.rut_ben
+)
+SELECT p.rut_ben, CASE UPPER(LTRIM(RTRIM(b.sex_ben))) WHEN 'F' THEN 'Mujeres'
     WHEN 'M' THEN 'Hombres' ELSE 'Sin información' END sexo,
     CASE WHEN edad.edad BETWEEN 0 AND 120 THEN edad.edad END edad,
     (:anio * 12 + :mes - h.primerMes) / 12.0 antiguedad
-  FROM personas p LEFT JOIN beneficiariosOrdenados b ON b.rut_ben = p.rut_ben AND b.prioridad = 1
+  INTO #dashboardPerfil
+  FROM #dashboardPersonas p LEFT JOIN beneficiariosActivos b ON b.rut_ben = p.rut_ben AND b.prioridad = 1
   LEFT JOIN historial h ON h.rut_ben = p.rut_ben
   CROSS APPLY (SELECT CONVERT(date, CASE WHEN ISDATE(REPLACE(b.fecnac_ben, '-', '')) = 1
     THEN REPLACE(b.fecnac_ben, '-', '') END, 112) nacimiento,
     DATEADD(day, -1, CONVERT(date, :hasta, 23)) corte) f
   CROSS APPLY (SELECT DATEDIFF(year, f.nacimiento, f.corte) -
-    CASE WHEN DATEADD(year, DATEDIFF(year, f.nacimiento, f.corte), f.nacimiento) > f.corte THEN 1 ELSE 0 END edad) edad
-), tramos AS (
+    CASE WHEN DATEADD(year, DATEDIFF(year, f.nacimiento, f.corte), f.nacimiento) > f.corte THEN 1 ELSE 0 END edad) edad;
+CREATE UNIQUE CLUSTERED INDEX IX_dashboardPerfil ON #dashboardPerfil (rut_ben);
+
+${base}, tramos AS (
   SELECT *, CASE WHEN edad IS NULL THEN 'Sin información' WHEN edad < 50 THEN 'Menos de 50'
     WHEN edad < 60 THEN '50–59' WHEN edad < 65 THEN '60–64' WHEN edad < 70 THEN '65–69'
     WHEN edad < 80 THEN '70–79' ELSE '80 o más' END tramoEdad,
     CASE WHEN antiguedad IS NULL THEN 'Sin información' WHEN antiguedad < 1 THEN 'Menos de 1'
     WHEN antiguedad < 3 THEN '1–2' WHEN antiguedad < 6 THEN '3–5'
     WHEN antiguedad < 10 THEN '6–9' ELSE '10 o más' END tramoAntiguedad
-  FROM perfil
+  FROM #dashboardPerfil
 ), ejecutores AS (
   SELECT rut_eje, nom_eje, ROW_NUMBER() OVER (PARTITION BY rut_eje ORDER BY origen DESC) prioridad
   FROM (
     SELECT rut_eje, nom_eje, 0 origen FROM dbo.EJECUTORES
     UNION ALL SELECT rut_eje, nom_eje, 1 FROM dbo.ejecutores_proempleo
   ) e
-), oficios AS (
-  SELECT ord_ofi, fec_ofi, origen, ROW_NUMBER() OVER (PARTITION BY ord_ofi, origen ORDER BY fec_ofi DESC) prioridad
-  FROM (
-    SELECT ord_ofi, fec_ofi, 0 origen FROM dbo.ORDOFICOB
-    UNION ALL SELECT ord_ofi, fec_ofi, 1 FROM dbo.ordOficob_proempleo
-  ) o
-), coberturas AS (
-  SELECT c.*, DENSE_RANK() OVER (PARTITION BY c.mes, c.region, c.comuna
-    ORDER BY o.fec_ofi DESC, c.ord_ofi DESC, c.origen DESC) prioridad
-  FROM (
-    SELECT ord_ofi, Mes_ofi mes, ben_ofi cupos, cod_reg region, cod_com comuna, 0 origen
-    FROM dbo.OFICIOCOB WHERE ano_ofi = :anio
-    UNION ALL SELECT ord_ofi, Mes_ofi, ben_ofi, cod_reg, cod_com, 1
-    FROM dbo.oficiocob_proempleo WHERE ano_ofi = :anio
-  ) c JOIN oficios o ON o.ord_ofi = c.ord_ofi AND o.origen = c.origen AND o.prioridad = 1
-  WHERE c.mes BETWEEN 1 AND 12 AND (:region IS NULL OR c.region = :region)
-    AND (:comuna IS NULL OR c.comuna = :comuna)
 ), comunas AS (
   SELECT TOP (15) a.com_pro, COUNT(DISTINCT a.rut_ben) personas
-  FROM activos a GROUP BY a.com_pro ORDER BY personas DESC, a.com_pro
+  FROM #dashboardActivos a GROUP BY a.com_pro ORDER BY personas DESC, a.com_pro
 ), entidades AS (
   SELECT TOP (15) e.rut_eje, e.nom_eje, COUNT(DISTINCT a.rut_ben) personas
-  FROM activos a LEFT JOIN ejecutores e ON CONVERT(varchar(20), e.rut_eje) = LTRIM(a.ruteje_pro) AND e.prioridad = 1
+  FROM #dashboardActivos a LEFT JOIN ejecutores e ON CONVERT(varchar(20), e.rut_eje) = LTRIM(a.ruteje_pro) AND e.prioridad = 1
   GROUP BY e.rut_eje, e.nom_eje ORDER BY personas DESC, e.rut_eje
 ), territorio AS (
-  SELECT a.reg_pro, COUNT(DISTINCT a.rut_ben) personas FROM activos a GROUP BY a.reg_pro
+  SELECT a.reg_pro, COUNT(DISTINCT a.rut_ben) personas FROM #dashboardActivos a GROUP BY a.reg_pro
 ), capacidad AS (
   SELECT reg_pro, SUM(CAST(capacidad AS BIGINT)) capacidad, SUM(CAST(ejecucion AS BIGINT)) ejecucion FROM cupos GROUP BY reg_pro
 )
 SELECT 'personas' grupo, 'Total' etiqueta, NULL region, CAST(NULL AS varchar(80)) serie,
-  COUNT(*) valor, CAST(NULL AS decimal(20,2)) extra FROM personas
-UNION ALL SELECT 'promedio', 'Edad', NULL, NULL, AVG(CAST(edad AS decimal(8,2))), COUNT(edad) FROM perfil HAVING COUNT(edad) > 0
-UNION ALL SELECT 'promedio', 'Antigüedad', NULL, NULL, AVG(antiguedad), COUNT(antiguedad) FROM perfil HAVING COUNT(antiguedad) > 0
+  COUNT(*) valor, CAST(NULL AS decimal(20,2)) extra FROM #dashboardPersonas
+UNION ALL SELECT 'promedio', 'Edad', NULL, NULL, AVG(CAST(edad AS decimal(8,2))), COUNT(edad) FROM #dashboardPerfil HAVING COUNT(edad) > 0
+UNION ALL SELECT 'promedio', 'Antigüedad', NULL, NULL, AVG(antiguedad), COUNT(antiguedad) FROM #dashboardPerfil HAVING COUNT(antiguedad) > 0
 UNION ALL SELECT 'edad', tramoEdad, NULL, sexo, COUNT(*), NULL FROM tramos GROUP BY tramoEdad, sexo
 UNION ALL SELECT 'antiguedad', tramoAntiguedad, NULL, NULL, COUNT(*), NULL FROM tramos GROUP BY tramoAntiguedad
-UNION ALL SELECT 'sexo', sexo, NULL, NULL, COUNT(*), NULL FROM perfil GROUP BY sexo
+UNION ALL SELECT 'sexo', sexo, NULL, NULL, COUNT(*), NULL FROM #dashboardPerfil GROUP BY sexo
 UNION ALL SELECT 'sexoRegion', t.sexo, a.reg_pro, NULL, COUNT(DISTINCT a.rut_ben), NULL
-  FROM activos a JOIN perfil t ON t.rut_ben = a.rut_ben GROUP BY a.reg_pro, t.sexo
+  FROM #dashboardActivos a JOIN #dashboardPerfil t ON t.rut_ben = a.rut_ben GROUP BY a.reg_pro, t.sexo
 UNION ALL SELECT 'sexoJornada', t.sexo, NULL, a.jornada, COUNT(DISTINCT a.rut_ben), NULL
-  FROM activos a JOIN perfil t ON t.rut_ben = a.rut_ben GROUP BY a.jornada, t.sexo
-UNION ALL SELECT 'jornada', a.jornada, a.reg_pro, NULL, COUNT(*), NULL FROM activos a GROUP BY a.jornada, a.reg_pro
+  FROM #dashboardActivos a JOIN #dashboardPerfil t ON t.rut_ben = a.rut_ben GROUP BY a.jornada, t.sexo
+UNION ALL SELECT 'jornada', a.jornada, a.reg_pro, NULL, COUNT(*), NULL FROM #dashboardActivos a GROUP BY a.jornada, a.reg_pro
 UNION ALL SELECT 'region', COALESCE(RTRIM(r.Nom_region), 'Sin región'), c.reg_pro, NULL, COALESCE(t.personas, 0), c.capacidad
   FROM capacidad c LEFT JOIN territorio t ON t.reg_pro = c.reg_pro OR (t.reg_pro IS NULL AND c.reg_pro IS NULL)
   LEFT JOIN dbo.REGIONES r ON r.cod_region = c.reg_pro
@@ -98,13 +98,11 @@ UNION ALL SELECT 'tipoEjecutor', CASE WHEN UPPER(e.nom_eje) LIKE '%MUNICIPALIDAD
     WHEN UPPER(e.nom_eje) LIKE '%FUNDACI%' OR UPPER(e.nom_eje) LIKE '%CORPORACI%'
       OR UPPER(LTRIM(e.nom_eje)) LIKE 'ONG %' THEN 'ONG, fundación o corporación'
     ELSE 'Sin clasificación' END, NULL, NULL, COUNT(*), NULL
-  FROM activos a LEFT JOIN ejecutores e ON CONVERT(varchar(20), e.rut_eje) = LTRIM(a.ruteje_pro) AND e.prioridad = 1
+  FROM #dashboardActivos a LEFT JOIN ejecutores e ON CONVERT(varchar(20), e.rut_eje) = LTRIM(a.ruteje_pro) AND e.prioridad = 1
   GROUP BY CASE WHEN UPPER(e.nom_eje) LIKE '%MUNICIPALIDAD%' THEN 'Municipalidad'
     WHEN UPPER(e.nom_eje) LIKE '%FUNDACI%' OR UPPER(e.nom_eje) LIKE '%CORPORACI%'
       OR UPPER(LTRIM(e.nom_eje)) LIKE 'ONG %' THEN 'ONG, fundación o corporación'
-    ELSE 'Sin clasificación' END
-UNION ALL SELECT 'cobertura', CAST(mes AS varchar(2)), region, NULL, SUM(CAST(cupos AS BIGINT)), NULL
-  FROM coberturas WHERE prioridad = 1 GROUP BY mes, region`;
+    ELSE 'Sin clasificación' END`;
 
 export const finanzasDashboardSql = `, marcos AS (
   SELECT corr_mar, ano_mar, monto_mar, est_mar, ROW_NUMBER() OVER (PARTITION BY corr_mar ORDER BY origen DESC) prioridad
@@ -125,17 +123,18 @@ export const finanzasDashboardSql = `, marcos AS (
       FROM marcos WHERE prioridad = 1 AND ano_mar = :anio AND est_mar = 'ACTIVO') marcoBase,
     (SELECT SUM(CAST(mon_dechac AS decimal(20,0)))
       FROM hacienda WHERE prioridad = 1 AND YEAR(fec_dechac) = :anio
-      AND ISNULL(est_dechac, '') <> 'ELIMINADO') montoHacienda
+      AND fol_dechac LIKE '%DH%' AND ISNULL(est_dechac, '') <> 'ELIMINADO') montoHacienda
 ), decretosBase AS (
-  SELECT fol_dec, ano_dec, fec_dec, reg_dec, rutint_dec, mon_dec, est_dec,
+  SELECT fol_dec, ano_dec, fec_dec, reg_dec, rutint_dec, mon_dec, est_dec, programaInt,
     ROW_NUMBER() OVER (PARTITION BY fol_dec ORDER BY origen DESC) prioridad
   FROM (
-    SELECT fol_dec, ano_dec, fec_dec, reg_dec, rutint_dec, mon_dec, est_dec, 0 origen FROM dbo.DECRETOS
-    UNION ALL SELECT fol_dec, ano_dec, fec_dec, reg_dec, CONVERT(varchar(50), rutint_dec), mon_dec, est_dec, 1 FROM dbo.decretos_proempleo
+    SELECT fol_dec, ano_dec, fec_dec, reg_dec, rutint_dec, mon_dec, est_dec, programaInt, 0 origen FROM dbo.DECRETOS
+    UNION ALL SELECT fol_dec, ano_dec, fec_dec, reg_dec, CONVERT(varchar(50), rutint_dec), mon_dec, est_dec, programaInt, 1 FROM dbo.decretos_proempleo
   ) d WHERE :decretos = 1
 ), decretos AS (
   SELECT * FROM decretosBase WHERE prioridad = 1 AND ano_dec = :anio
     AND fec_dec < :hasta AND ISNULL(est_dec, '') <> 'ELIMINADO' AND UPPER(fol_dec) NOT LIKE '%P%'
+    AND programaInt = 'Intendencia_InvC'
     AND (:region IS NULL OR reg_dec = :region)
 ), organismos AS (
   SELECT rut_int, nom_int, ROW_NUMBER() OVER (PARTITION BY rut_int ORDER BY origen DESC) prioridad
@@ -146,22 +145,20 @@ export const finanzasDashboardSql = `, marcos AS (
 ), gastos AS (
   SELECT g.*, g.cod_region region
   FROM (
-    SELECT fol_pro, fol_dec, cod_region, mon_detren, ano_detren, mes_detren, est_detren, corr_itemgas, 0 origen FROM dbo.DETRENDICION
-    UNION ALL SELECT fol_pro, fol_dec, cod_region, mon_detren, ano_detren, mes_detren, est_detren, corr_itemgas, 1 FROM dbo.detrendicion_proempleo
+    SELECT fol_pro, fol_dec, cod_region, mon_detren, ano_detren, mes_detren, est_detren FROM dbo.DETRENDICION
+    UNION ALL SELECT fol_pro, fol_dec, cod_region, mon_detren, ano_detren, mes_detren, est_detren FROM dbo.detrendicion_proempleo
   ) g LEFT JOIN proyectosOrdenados p ON p.fol_pro = g.fol_pro AND p.prioridad = 1
   WHERE :gastos = 1 AND g.ano_detren = :anio AND g.mes_detren BETWEEN 1 AND :mes
     AND g.fol_dec <> '00000000' AND ISNULL(g.est_detren, '') <> 'ELIMINADO'
     AND (:region IS NULL OR g.cod_region = :region)
     AND (:comuna IS NULL OR p.com_pro = :comuna)
-), items AS (
-  SELECT corr_itemgas, 0 origen FROM dbo.ITEMGASTOS WHERE categoria = 'Personal'
-  UNION ALL SELECT corr_itemgas, 1 FROM dbo.itemgastos_proempleo WHERE categoria = 'Personal'
 )
 SELECT 'presupuesto' grupo, 'Marco vigente' etiqueta, NULL region, CAST(NULL AS varchar(80)) serie,
   COALESCE(marcoBase, 0) + COALESCE(montoHacienda, 0) valor, marcoBase extra
 FROM presupuestoAnual WHERE marcoBase IS NOT NULL OR montoHacienda IS NOT NULL
 UNION ALL SELECT 'decretoRegion', COALESCE(RTRIM(r.Nom_region), 'Sin región'), d.reg_dec, NULL,
-  SUM(CAST(d.mon_dec AS decimal(20,0))), COUNT(*) FROM decretos d LEFT JOIN dbo.REGIONES r ON r.cod_region = d.reg_dec
+  SUM(CAST(d.mon_dec AS decimal(20,0))), COUNT(*)
+  FROM decretos d LEFT JOIN dbo.REGIONES r ON r.cod_region = d.reg_dec
   GROUP BY d.reg_dec, r.Nom_region
 UNION ALL SELECT 'decretoMes', CAST(MONTH(fec_dec) AS varchar(2)), NULL, NULL, SUM(CAST(mon_dec AS decimal(20,0))), NULL
   FROM decretos GROUP BY MONTH(fec_dec)
@@ -169,7 +166,4 @@ UNION ALL SELECT 'decretoOrganismo', COALESCE(RTRIM(i.nom_int), 'Sin organismo i
   SUM(CAST(d.mon_dec AS decimal(20,0))), NULL FROM decretos d
   LEFT JOIN organismos i ON CONVERT(varchar(20), i.rut_int) = LTRIM(d.rutint_dec) AND i.prioridad = 1 GROUP BY i.rut_int, i.nom_int
 UNION ALL SELECT 'gasto', COALESCE(RTRIM(r.Nom_region), 'Sin región'), g.region, NULL, SUM(CAST(g.mon_detren AS decimal(20,0))), NULL
-  FROM gastos g LEFT JOIN dbo.REGIONES r ON r.cod_region = g.region GROUP BY g.region, r.Nom_region
-UNION ALL SELECT 'personal', '', g.region, NULL, SUM(CAST(g.mon_detren AS decimal(20,0))), NULL
-  FROM gastos g WHERE EXISTS (SELECT 1 FROM items i WHERE i.corr_itemgas = g.corr_itemgas AND i.origen = g.origen)
-  GROUP BY g.region`;
+  FROM gastos g LEFT JOIN dbo.REGIONES r ON r.cod_region = g.region GROUP BY g.region, r.Nom_region`;
