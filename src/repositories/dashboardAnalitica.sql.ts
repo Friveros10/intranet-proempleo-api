@@ -117,12 +117,13 @@ export const finanzasDashboardSql = `, marcos AS (
     SELECT fol_dechac, fec_dechac, mon_dechac, est_dechac, 0 origen FROM dbo.DECHACIENDA
     UNION ALL SELECT fol_dechac, fec_dechac, mon_dechac, est_dechac, 1 FROM dbo.dechacienda_proempleo
   ) h WHERE :marco = 1
-), presupuestoAnual AS (
+), presupuestoAlCorte AS (
   SELECT
     (SELECT SUM(CAST(monto_mar AS decimal(20,0)))
       FROM marcos WHERE prioridad = 1 AND ano_mar = :anio AND est_mar = 'ACTIVO') marcoBase,
     (SELECT SUM(CAST(mon_dechac AS decimal(20,0)))
-      FROM hacienda WHERE prioridad = 1 AND YEAR(fec_dechac) = :anio
+      FROM hacienda WHERE prioridad = 1
+      AND fec_dechac >= DATEFROMPARTS(:anio, 1, 1) AND fec_dechac < :hasta
       AND fol_dechac LIKE '%DH%' AND ISNULL(est_dechac, '') <> 'ELIMINADO') montoHacienda
 ), decretosBase AS (
   SELECT fol_dec, ano_dec, fec_dec, reg_dec, rutint_dec, mon_dec, est_dec, programaInt,
@@ -155,7 +156,7 @@ export const finanzasDashboardSql = `, marcos AS (
 )
 SELECT 'presupuesto' grupo, 'Marco vigente' etiqueta, NULL region, CAST(NULL AS varchar(80)) serie,
   COALESCE(marcoBase, 0) + COALESCE(montoHacienda, 0) valor, marcoBase extra
-FROM presupuestoAnual WHERE marcoBase IS NOT NULL OR montoHacienda IS NOT NULL
+FROM presupuestoAlCorte WHERE marcoBase IS NOT NULL OR montoHacienda IS NOT NULL
 UNION ALL SELECT 'decretoRegion', COALESCE(RTRIM(r.Nom_region), 'Sin región'), d.reg_dec, NULL,
   SUM(CAST(d.mon_dec AS decimal(20,0))), COUNT(*)
   FROM decretos d LEFT JOIN dbo.REGIONES r ON r.cod_region = d.reg_dec
