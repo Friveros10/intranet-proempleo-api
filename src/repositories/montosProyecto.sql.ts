@@ -1,7 +1,7 @@
 import { QueryTypes, type Transaction } from "sequelize";
 import { sequelize } from "../database/sequelize";
 
-const marcaPresupuesto = "PRESUPUESTO_PROYECTO";
+export const marcaPresupuesto = "PRESUPUESTO_PROYECTO";
 export const marcaAcumulado = "GASTOS_PROEMPLEO";
 export const marcaAsiento = "PROITEMGAS";
 

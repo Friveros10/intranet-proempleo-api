@@ -21,6 +21,7 @@ export const listarDetalleGastosSchema = z.object({
 export const buscarProyectoGastoSchema = z.object({
   query: z.object({ decreto, folio }),
 });
+export const resumenGastosDecretoSchema = z.object({ query: z.object({ decreto }) });
 const datosGasto = z
     .object({
       decreto,

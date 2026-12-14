@@ -44,6 +44,26 @@ const periodoRendicionSql = `COALESCE(YEAR(fecfac_detren), ano_detren) * 100
   + COALESCE(MONTH(fecfac_detren), mes_detren)`;
 
 export const detalleGastosRepository = {
+  async resumenDecreto(decreto: string, region?: number) {
+    return sequelize.query<ImportePeriodo & { folio: number }>(`
+      WITH rendiciones AS (
+        SELECT fol_pro, mes_detren, ano_detren, mon_detren, cod_region, est_detren
+        FROM dbo.${DetRendicionModel.tableName} WHERE fol_dec = :decreto
+        UNION ALL
+        SELECT fol_pro, mes_detren, ano_detren, mon_detren, cod_region, est_detren
+        FROM ${tablaNueva} WHERE fol_dec = :decreto
+      )
+      SELECT fol_pro folio, mes_detren mes, ano_detren anio,
+        CONVERT(VARCHAR(40), SUM(COALESCE(CAST(mon_detren AS DECIMAL(38,0)), 0))) monto
+      FROM rendiciones
+      WHERE fol_pro > 0 AND mes_detren BETWEEN 1 AND 12 AND ano_detren BETWEEN 1753 AND 9999
+        AND ISNULL(est_detren, '') <> 'ELIMINADO'
+        AND (:region IS NULL OR cod_region = :region)
+      GROUP BY fol_pro, ano_detren, mes_detren
+      ORDER BY fol_pro, ano_detren, mes_detren
+    `, { type: QueryTypes.SELECT, replacements: { decreto, region: region ?? null } });
+  },
+
   async primerPeriodoSinSaldo(
     folio: number,
     nuevo: ImportePeriodo,

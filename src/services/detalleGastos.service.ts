@@ -3,6 +3,7 @@ import { transferenciasService } from './transferencias.service';
 import { Transaction } from "sequelize";
 import { sequelize } from "../database/sequelize";
 import { detalleGastosRepository as repository } from "../repositories/detalleGastos.repository";
+import { consultarGastosPorCentroCosto } from "../repositories/gastosCentroCosto.repository";
 import { AppError } from "../utils/AppError";
 import { bloquearGastosProyecto } from "../repositories/montosProyecto.sql";
 import type {
@@ -79,6 +80,22 @@ async function cambiarGasto(id: number, data: EditarDetalleGastoInput | null, us
 
 export const detalleGastosService = {
   cambiarGasto,
+  async resumenCentroCosto(folio: string, region?: number) {
+    const { fol_dec, origen } = await transferenciasService.buscarDecreto(folio, region);
+    const informe = await consultarGastosPorCentroCosto(fol_dec, origen, region);
+    if (!informe.programas.length) {
+      throw new AppError("El decreto no tiene un marco presupuestario asociado.", 422);
+    }
+    return { decreto: fol_dec, ...informe };
+  },
+  async resumenDecreto(folio: string, region?: number) {
+    const { fol_dec, obs_dec, mon_dec, fec_dec, ano_dec } =
+      await transferenciasService.buscarDecreto(folio, region);
+    return {
+      decreto: { fol_dec, obs_dec, mon_dec, fec_dec, ano_dec },
+      rendiciones: await repository.resumenDecreto(fol_dec, region),
+    };
+  },
   async buscarProyecto(decreto: string, folio: number, region?: number) {
     const { proyecto, items } = await buscarProyecto(decreto, folio, undefined, region);
     const { marco, origen, ...datos } = proyecto;

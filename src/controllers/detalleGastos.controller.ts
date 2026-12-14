@@ -10,6 +10,7 @@ import {
   editarDetalleGastoSchema,
   gastoProempleoSchema,
   listarDetalleGastosSchema,
+  resumenGastosDecretoSchema,
 } from "../validations/detalleGastos.validation";
 
 const auditoria = { modulo: "DETALLE_GASTOS", entidad: "DETRENDICION" };
@@ -19,6 +20,16 @@ function ubicacion(gasto: { folio: number; decreto: string; mes: number; anio: n
 }
 
 export const detalleGastosController = {
+  async resumenCentroCosto(req: Request, res: Response) {
+    const { query } = resumenGastosDecretoSchema.parse({ query: req.query });
+    res.json(await service.resumenCentroCosto(query.decreto, await regionAutorizada(req, "FIN_GLOBAL")));
+  },
+
+  async resumenDecreto(req: Request, res: Response) {
+    const { query } = resumenGastosDecretoSchema.parse({ query: req.query });
+    res.json(await service.resumenDecreto(query.decreto, await regionAutorizada(req, "FIN_GLOBAL")));
+  },
+
   async listar(req: Request, res: Response) {
     const { query } = listarDetalleGastosSchema.parse({ query: req.query });
     res.json(await service.listar(query, await regionAutorizada(req, "FIN_GLOBAL")));

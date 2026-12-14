@@ -9,6 +9,8 @@ const router = Router();
 router.use(requireAuth);
 router.get('/', requirePermisos("GAS_VER"), asyncHandler(controller.listar));
 router.get('/proyecto', requirePermisos("GAS_VER"), asyncHandler(controller.buscarProyecto));
+router.get('/resumen-decreto', requirePermisos("GAS_VER"), asyncHandler(controller.resumenDecreto));
+router.get('/resumen-centro-costo', requirePermisos("GAS_VER"), asyncHandler(controller.resumenCentroCosto));
 router.post('/', requirePermisos("GAS_CREAR"), asyncHandler(controller.crear));
 router.use(['/:origen/:id/observaciones', '/:origen/:id/revision'], revisionGastoRoutes);
 router.patch('/proempleo/:id', requirePermisos("GAS_EDIT"), asyncHandler(controller.editar));

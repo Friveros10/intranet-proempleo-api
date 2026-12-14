@@ -23,10 +23,10 @@ const asociaciones = `
 `;
 const decretosUnificados = `
   SELECT d.fol_dec, COALESCE(CASE WHEN d.reg_dec > 0 THEN d.reg_dec END, i.reg_int) reg_dec,
-    d.obs_dec, d.mon_dec, d.est_dec, d.origen
+    d.obs_dec, d.mon_dec, d.est_dec, d.origen, d.fec_dec, d.ano_dec
   FROM (
-    SELECT fol_dec, reg_dec, obs_dec, mon_dec, est_dec, CONVERT(VARCHAR(50), rutint_dec) rut, 'legacy' origen FROM dbo.DECRETOS
-    UNION ALL SELECT fol_dec, reg_dec, obs_dec, mon_dec, est_dec, CONVERT(VARCHAR(50), rutint_dec), 'proempleo' FROM dbo.decretos_proempleo
+    SELECT fol_dec, reg_dec, obs_dec, mon_dec, est_dec, CONVERT(VARCHAR(50), rutint_dec) rut, 'legacy' origen, fec_dec, ano_dec FROM dbo.DECRETOS
+    UNION ALL SELECT fol_dec, reg_dec, obs_dec, mon_dec, est_dec, CONVERT(VARCHAR(50), rutint_dec), 'proempleo', fec_dec, ano_dec FROM dbo.decretos_proempleo
   ) d
   OUTER APPLY (
     SELECT TOP (1) candidato.reg_int FROM (
@@ -46,7 +46,9 @@ type Decreto = {
   fol_dec: string;
   reg_dec: number | null;
   obs_dec: string | null;
-  mon_dec: string;
+  mon_dec: string | null;
+  fec_dec: string | null;
+  ano_dec: number | null;
   origen: string;
 };
 type Proyecto = {
@@ -236,7 +238,8 @@ export const transferenciasRepository = {
     return sequelize.query<Decreto>(
       `
       WITH decretos AS (${decretosUnificados})
-      SELECT RTRIM(fol_dec) fol_dec, reg_dec, obs_dec, CONVERT(VARCHAR(40), mon_dec) mon_dec, origen
+      SELECT RTRIM(fol_dec) fol_dec, reg_dec, obs_dec, CONVERT(VARCHAR(40), mon_dec) mon_dec,
+        CONVERT(CHAR(10), fec_dec, 23) fec_dec, ano_dec, origen
       FROM decretos WHERE fol_dec = :decreto AND ISNULL(est_dec, '') <> 'ELIMINADO'
       ORDER BY origen DESC
     `,
