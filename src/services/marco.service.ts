@@ -3,7 +3,7 @@ import { consultarResumenFinalMarco } from '../repositories/resumenFinalMarco.re
 import { itemGastosRepository } from '../repositories/itemGastos.repository';
 import { DetalleDeGastos } from '../constants/DetalleDeGastos';
 import { AppError } from '../utils/AppError';
-import type { GuardarMarcoInput, ListarMarcosQuery, OrigenMarco } from '../validations/marco.validation';
+import type { GuardarMarcoInput, ListarMarcosQuery, OrigenMarco, TipoResumenMarco } from '../validations/marco.validation';
 import { sequelize } from '../database/sequelize';
 import type { Transaction } from 'sequelize';
 
@@ -16,13 +16,13 @@ export const marcoService = {
     return marcoRepository.anios();
   },
 
-  async resumenFinal(id: number, origen: OrigenMarco) {
+  async resumenFinal(id: number, origen: OrigenMarco, tipo: TipoResumenMarco = 'ejecucion') {
     const marco = await marcoRepository.obtener(id, origen);
     if (!marco) throw new AppError('Ley de presupuesto no encontrada', 404);
     const { ano_mar: anio, nombre_mar: programa, monto_mar: ley } = marco;
     if (anio == null) throw new AppError('La ley de presupuesto no tiene un año registrado', 422);
-    const totales = await consultarResumenFinalMarco(id, origen, anio);
-    return { anio, programa, ley: ley ?? '0', ...totales };
+    const totales = await consultarResumenFinalMarco(id, origen, anio, tipo);
+    return { anio, programa, tipo, ley: ley ?? '0', ...totales };
   },
 
   async obtener(id: number, origen: OrigenMarco = 'legacy', transaction?: Transaction) {

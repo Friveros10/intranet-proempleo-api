@@ -12,6 +12,12 @@ export const obtenerMarcoSchema = z.object({
   params: z.object({ id: z.coerce.number().int().positive().max(2147483647) }),
   query: z.object({ origen: z.enum(['legacy', 'proempleo']).default('legacy') }),
 });
+export const resumenFinalMarcoSchema = obtenerMarcoSchema.extend({
+  query: obtenerMarcoSchema.shape.query.extend({
+    tipo: z.enum(['ejecucion', 'total']).default('ejecucion'),
+  }),
+});
+export type TipoResumenMarco = z.infer<typeof resumenFinalMarcoSchema>['query']['tipo'];
 
 export type ListarMarcosQuery = z.infer<typeof listarMarcosSchema>['query'];
 export type OrigenMarco = 'legacy' | 'proempleo';

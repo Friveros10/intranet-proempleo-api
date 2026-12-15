@@ -1,6 +1,6 @@
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../database/sequelize";
-import type { OrigenMarco } from "../validations/marco.validation";
+import type { OrigenMarco, TipoResumenMarco } from "../validations/marco.validation";
 import { transferenciasUnificadas } from "./transferencias.repository";
 
 type TotalesMarco = {
@@ -11,7 +11,7 @@ type TotalesMarco = {
   rendido: string;
 };
 
-export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco, anio: number) {
+export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco, anio: number, tipo: TipoResumenMarco) {
   const [totales] = await sequelize.query<TotalesMarco>(`
     SET NOCOUNT ON;
 
@@ -28,7 +28,7 @@ export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco
     SELECT d.fol_dec, SUM(CAST(a.mon_decdet AS DECIMAL(38,0)))
     FROM dbo.DECDET a
     JOIN dbo.DECRETOS d ON d.fol_dec = a.fol_dec
-    WHERE a.corr_mar = :id AND d.ano_dec = :anio AND d.programaInt = 'Intendencia_InvC'
+    WHERE a.corr_mar = :id AND d.ano_dec = :anio AND (:incluirTodos = 1 OR d.programaInt = 'Intendencia_InvC')
       AND ISNULL(d.est_dec, '') <> 'ELIMINADO'
       AND NOT EXISTS (SELECT 1 FROM dbo.decretos_proempleo n WHERE n.fol_dec = d.fol_dec)
     GROUP BY d.fol_dec
@@ -36,7 +36,7 @@ export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco
     SELECT d.fol_dec, SUM(CAST(a.mon_decdet AS DECIMAL(38,0)))
     FROM dbo.decretosDetalle_proempleo a
     JOIN dbo.decretos_proempleo d ON d.fol_dec = a.fol_dec
-    WHERE a.corr_mar = :id AND d.ano_dec = :anio AND d.programaInt = 'Intendencia_InvC'
+    WHERE a.corr_mar = :id AND d.ano_dec = :anio AND (:incluirTodos = 1 OR d.programaInt = 'Intendencia_InvC')
       AND ISNULL(d.est_dec, '') <> 'ELIMINADO'
     GROUP BY d.fol_dec
     OPTION (RECOMPILE);
@@ -89,14 +89,14 @@ export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco
       SELECT SUM(CAST(a.mon_dethac AS DECIMAL(38,0))) monto
       FROM dbo.DETDECHACIENDA a JOIN dbo.DECHACIENDA h ON h.fol_dechac = a.fol_dechac
       WHERE :origen = 'legacy' AND a.corr_mar = :id
-        AND h.fol_dechac LIKE '%DH%' AND YEAR(h.fec_dechac) = :anio
+        AND (:incluirTodos = 1 OR h.fol_dechac LIKE '%DH%') AND YEAR(h.fec_dechac) = :anio
         AND ISNULL(h.est_dechac, '') <> 'ELIMINADO'
         AND NOT EXISTS (SELECT 1 FROM dbo.dechacienda_proempleo n WHERE n.fol_dechac = h.fol_dechac)
       UNION ALL
       SELECT SUM(CAST(a.mon_dethac AS DECIMAL(38,0)))
       FROM dbo.detdechacienda_proempleo a JOIN dbo.dechacienda_proempleo h ON h.fol_dechac = a.fol_dechac
       WHERE a.corr_mar = :id AND a.origen_mar = :origen
-        AND h.fol_dechac LIKE '%DH%' AND YEAR(h.fec_dechac) = :anio
+        AND (:incluirTodos = 1 OR h.fol_dechac LIKE '%DH%') AND YEAR(h.fec_dechac) = :anio
         AND ISNULL(h.est_dechac, '') <> 'ELIMINADO'
     )
     SELECT
@@ -106,6 +106,6 @@ export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco
       CONVERT(VARCHAR(40), @transferido) transferido,
       CONVERT(VARCHAR(40), @rendido) rendido
     OPTION (RECOMPILE);
-  `, { type: QueryTypes.SELECT, replacements: { id, origen, anio } });
+  `, { type: QueryTypes.SELECT, replacements: { id, origen, anio, incluirTodos: Number(tipo === "total") } });
   return totales;
 }

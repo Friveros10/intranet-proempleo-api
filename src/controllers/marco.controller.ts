@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { marcoService } from '../services/marco.service';
-import { guardarMarcoSchema, listarMarcosSchema, obtenerMarcoSchema } from '../validations/marco.validation';
+import { guardarMarcoSchema, listarMarcosSchema, obtenerMarcoSchema, resumenFinalMarcoSchema } from '../validations/marco.validation';
 import { AppError } from '../utils/AppError';
 import { registrarAuditoriaOpcional } from '../utils/auditoriaOpcional';
 import { describirCambiosMarco } from '../utils/auditoriaMarco';
@@ -12,8 +12,8 @@ function usuario(req: Request) {
 
 export const marcoController = {
   async resumenFinal(req: Request, res: Response) {
-    const { params, query } = obtenerMarcoSchema.parse({ params: req.params, query: req.query });
-    res.json(await marcoService.resumenFinal(params.id, query.origen));
+    const { params, query } = resumenFinalMarcoSchema.parse({ params: req.params, query: req.query });
+    res.json(await marcoService.resumenFinal(params.id, query.origen, query.tipo));
   },
 
   async listar(req: Request, res: Response) {

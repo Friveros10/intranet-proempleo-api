@@ -8,6 +8,7 @@ import {
   guardarMarcoSchema,
   listarMarcosSchema,
   obtenerMarcoSchema,
+  resumenFinalMarcoSchema,
 } from "../validations/marco.validation";
 import itemGastosRoutes from "./itemGastos.routes";
 
@@ -38,7 +39,7 @@ router.get(
   "/:id/resumen-final",
   requirePermisos("MAR_VER"),
   requirePermisos("FIN_GLOBAL"),
-  validate(obtenerMarcoSchema),
+  validate(resumenFinalMarcoSchema),
   asyncHandler(marcoController.resumenFinal),
 );
 router.get(
