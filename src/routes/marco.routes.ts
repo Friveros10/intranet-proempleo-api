@@ -35,6 +35,13 @@ router.put(
   asyncHandler(marcoController.actualizar),
 );
 router.get(
+  "/:id/resumen-final",
+  requirePermisos("MAR_VER"),
+  requirePermisos("FIN_GLOBAL"),
+  validate(obtenerMarcoSchema),
+  asyncHandler(marcoController.resumenFinal),
+);
+router.get(
   "/:id",
   requirePermisos("MAR_VER"),
   validate(obtenerMarcoSchema),

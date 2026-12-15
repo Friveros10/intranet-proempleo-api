@@ -11,6 +11,11 @@ function usuario(req: Request) {
 }
 
 export const marcoController = {
+  async resumenFinal(req: Request, res: Response) {
+    const { params, query } = obtenerMarcoSchema.parse({ params: req.params, query: req.query });
+    res.json(await marcoService.resumenFinal(params.id, query.origen));
+  },
+
   async listar(req: Request, res: Response) {
     const { query } = listarMarcosSchema.parse({ query: req.query });
     res.json(await marcoService.listar(query));

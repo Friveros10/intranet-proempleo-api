@@ -1,4 +1,5 @@
 import { marcoRepository } from '../repositories/marco.repository';
+import { consultarResumenFinalMarco } from '../repositories/resumenFinalMarco.repository';
 import { itemGastosRepository } from '../repositories/itemGastos.repository';
 import { DetalleDeGastos } from '../constants/DetalleDeGastos';
 import { AppError } from '../utils/AppError';
@@ -13,6 +14,15 @@ export const marcoService = {
 
   anios() {
     return marcoRepository.anios();
+  },
+
+  async resumenFinal(id: number, origen: OrigenMarco) {
+    const marco = await marcoRepository.obtener(id, origen);
+    if (!marco) throw new AppError('Ley de presupuesto no encontrada', 404);
+    const { ano_mar: anio, nombre_mar: programa, monto_mar: ley } = marco;
+    if (anio == null) throw new AppError('La ley de presupuesto no tiene un año registrado', 422);
+    const totales = await consultarResumenFinalMarco(id, origen, anio);
+    return { anio, programa, ley: ley ?? '0', ...totales };
   },
 
   async obtener(id: number, origen: OrigenMarco = 'legacy', transaction?: Transaction) {

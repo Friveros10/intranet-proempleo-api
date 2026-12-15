@@ -237,8 +237,8 @@ test('creacion atomica usa solo tablas ProEmpleo y genera IDs sin tocar MARCO/MA
     return opciones.replacements.nombre;
   });
   assert.deepEqual(items, [
-    'ADM. GASTOS ADMINISTRATIVOS',
-    'ADM. SUELDOS PARA PERSONAL',
+    'DPR. GASTOS ADMINISTRATIVOS',
+    'DPR. SUELDOS PARA PERSONAL',
     'OP. PERSONAS Y GASTOS ADMINISTRATIVOS',
     'OP. MATERIALES Y HERRAMIENTAS',
     'OP. SUELDOS DE BENEFICIARIOS',
