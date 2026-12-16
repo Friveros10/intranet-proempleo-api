@@ -20,6 +20,7 @@ export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco
     DECLARE @vinculados TABLE (
       fol_dec CHAR(8) COLLATE DATABASE_DEFAULT NOT NULL,
       fol_pro INT NOT NULL,
+      anioInicio INT,
       monto DECIMAL(38,0),
       PRIMARY KEY (fol_dec, fol_pro)
     );
@@ -52,14 +53,15 @@ export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco
         FROM dbo.decpro_proempleo a JOIN @decretosMarco d ON d.fol_dec = a.fol_dec
         WHERE ISNULL(a.est_decpro, '') <> 'ELIMINADO'
       )
-      INSERT INTO @vinculados (fol_dec, fol_pro, monto)
-      SELECT a.fol_dec, a.fol_pro, SUM(CAST(a.mon_decpro AS DECIMAL(38,0)))
+      INSERT INTO @vinculados (fol_dec, fol_pro, anioInicio, monto)
+      SELECT a.fol_dec, a.fol_pro, YEAR(COALESCE(n.fecini_pro, p.fecini_pro)),
+        SUM(CAST(a.mon_decpro AS DECIMAL(38,0)))
       FROM asignaciones a
       LEFT JOIN dbo.proyectos_proempleo n ON n.fol_pro = a.fol_pro
       LEFT JOIN dbo.PROYECTOS p ON p.fol_pro = a.fol_pro AND n.fol_pro IS NULL
       WHERE COALESCE(n.corr_mar, p.corr_mar) = :id
         AND ISNULL(COALESCE(n.est_pro, p.est_pro), '') <> 'ELIMINADO'
-      GROUP BY a.fol_dec, a.fol_pro
+      GROUP BY a.fol_dec, a.fol_pro, YEAR(COALESCE(n.fecini_pro, p.fecini_pro))
       OPTION (RECOMPILE);
     END;
 
@@ -70,7 +72,7 @@ export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco
       SELECT @transferido = COALESCE(SUM(CAST(t.monto AS DECIMAL(38,0))), 0)
       FROM transferencias t
       JOIN @vinculados v ON v.fol_dec = t.fol_dec AND v.fol_pro = t.folio
-      WHERE ISNULL(t.estado, '') <> 'ELIMINADO'
+      WHERE ISNULL(t.estado, '') <> 'ELIMINADO' AND YEAR(t.fec_trans) = :anio
       OPTION (RECOMPILE);
 
       WITH sumas AS (
@@ -102,7 +104,7 @@ export async function consultarResumenFinalMarco(id: number, origen: OrigenMarco
     SELECT
       CONVERT(VARCHAR(40), COALESCE((SELECT SUM(monto) FROM hacienda), 0)) hacienda,
       CONVERT(VARCHAR(40), COALESCE((SELECT SUM(monto) FROM @decretosMarco), 0)) decretos,
-      CONVERT(VARCHAR(40), COALESCE((SELECT SUM(monto) FROM @vinculados), 0)) proyectos,
+      CONVERT(VARCHAR(40), COALESCE((SELECT SUM(monto) FROM @vinculados WHERE anioInicio = :anio), 0)) proyectos,
       CONVERT(VARCHAR(40), @transferido) transferido,
       CONVERT(VARCHAR(40), @rendido) rendido
     OPTION (RECOMPILE);
