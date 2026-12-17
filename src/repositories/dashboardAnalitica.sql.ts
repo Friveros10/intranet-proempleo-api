@@ -64,7 +64,8 @@ ${base}, tramos AS (
     UNION ALL SELECT rut_eje, nom_eje, 1 FROM dbo.ejecutores_proempleo
   ) e
 ), comunas AS (
-  SELECT TOP (15) a.com_pro, COUNT(DISTINCT a.rut_ben) personas
+  SELECT TOP (CASE WHEN :region IS NULL THEN 15 ELSE 2147483647 END)
+    a.com_pro, COUNT(DISTINCT a.rut_ben) personas
   FROM #dashboardActivos a GROUP BY a.com_pro ORDER BY personas DESC, a.com_pro
 ), entidades AS (
   SELECT TOP (15) e.rut_eje, e.nom_eje, COUNT(DISTINCT a.rut_ben) personas
