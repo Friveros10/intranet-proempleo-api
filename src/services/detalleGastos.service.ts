@@ -1,3 +1,4 @@
+import { consultarRendicionCierre } from "../repositories/rendicionCierre.repository";
 import { verificarRegion } from '../middlewares/alcanceRegional';
 import { transferenciasService } from './transferencias.service';
 import { Transaction } from "sequelize";
@@ -92,6 +93,14 @@ async function cambiarGasto(id: number, data: EditarDetalleGastoInput | null, us
 
 export const detalleGastosService = {
   cambiarGasto,
+  async rendicionCierre(folio: string, anio: number, mes: number, region?: number) {
+    const decreto = await transferenciasService.buscarDecreto(folio, region);
+    const fecha = decreto.fec_dec;
+    if (!fecha || anio * 100 + mes < Number(fecha.slice(0, 4)) * 100 + Number(fecha.slice(5, 7))) {
+      throw new AppError("El período es anterior a la fecha del decreto.", 422);
+    }
+    return consultarRendicionCierre(decreto.fol_dec, fecha, anio, mes, region);
+  },
   async resumenCentroCosto(folio: string, region?: number) {
     const { fol_dec, origen } = await transferenciasService.buscarDecreto(folio, region);
     const informe = await consultarGastosPorCentroCosto(fol_dec, origen, region);

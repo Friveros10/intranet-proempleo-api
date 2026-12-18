@@ -20,6 +20,10 @@ function ubicacion(gasto: { folio: number; decreto: string; mes: number; anio: n
 }
 
 export const detalleGastosController = {
+  async rendicionCierre(req: Request, res: Response) {
+    const { query } = listarDetalleGastosSchema.parse({ query: req.query });
+    res.json(await service.rendicionCierre(query.decreto, query.anio, query.mes, await regionAutorizada(req, "FIN_GLOBAL")));
+  },
   async resumenCentroCosto(req: Request, res: Response) {
     const { query } = resumenGastosDecretoSchema.parse({ query: req.query });
     res.json(await service.resumenCentroCosto(query.decreto, await regionAutorizada(req, "FIN_GLOBAL")));

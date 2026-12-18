@@ -21,7 +21,7 @@ const asociaciones = `
   SELECT fol_dec, fol_pro, est_decpro FROM dbo.DECPRO
   UNION ALL SELECT fol_dec, fol_pro, est_decpro FROM dbo.decpro_proempleo
 `;
-const decretosUnificados = `
+export const decretosUnificados = `
   SELECT d.fol_dec, COALESCE(CASE WHEN d.reg_dec > 0 THEN d.reg_dec END, i.reg_int) reg_dec,
     d.obs_dec, d.mon_dec, d.est_dec, d.origen, d.fec_dec, d.ano_dec
   FROM (

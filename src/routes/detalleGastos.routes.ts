@@ -9,6 +9,7 @@ const router = Router();
 router.use(requireAuth);
 router.get('/', requirePermisos("GAS_VER"), asyncHandler(controller.listar));
 router.get('/proyecto', requirePermisos("GAS_VER"), asyncHandler(controller.buscarProyecto));
+router.get('/rendicion-cierre', requirePermisos("GAS_VER"), requirePermisos("TRA_VER"), requirePermisos("REI_VER"), asyncHandler(controller.rendicionCierre));
 router.get('/resumen-decreto', requirePermisos("GAS_VER"), asyncHandler(controller.resumenDecreto));
 router.get('/resumen-centro-costo', requirePermisos("GAS_VER"), asyncHandler(controller.resumenCentroCosto));
 router.post('/', requirePermisos("GAS_CREAR"), asyncHandler(controller.crear));
