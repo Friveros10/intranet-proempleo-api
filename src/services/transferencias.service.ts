@@ -155,7 +155,6 @@ export const transferenciasService = {
         const transferencia = await repository.registrar(
           oficio.ordinario,
           data,
-          oficio.fecha_pago,
           usuario,
           transaction,
         );

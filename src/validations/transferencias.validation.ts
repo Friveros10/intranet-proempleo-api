@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { folioOrdinario } from './ordinarios.validation';
+import { fecha, folioOrdinario } from './ordinarios.validation';
 
 const folioDecreto = z.string().trim().min(1).max(8).transform((folio) => folio.toUpperCase());
 const filtrosTabla = z.object({
@@ -27,6 +27,7 @@ export const registrarTransferenciaSchema = z.object({
     decreto: folioDecreto,
     folio: z.number().int().positive().max(2147483647),
     monto: z.string().regex(/^[1-9]\d{0,17}$/, 'Ingresa un monto positivo en pesos enteros.'),
+    fec_trans: fecha,
     observaciones: z.string().trim().max(250, 'Las observaciones admiten hasta 250 caracteres.').optional(),
   }).strict(),
 });

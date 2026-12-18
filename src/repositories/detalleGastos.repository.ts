@@ -44,6 +44,16 @@ const periodoRendicionSql = `COALESCE(YEAR(fecfac_detren), ano_detren) * 100
   + COALESCE(MONTH(fecfac_detren), mes_detren)`;
 
 export const detalleGastosRepository = {
+  async primeraFechaTransferencia(decreto: string, folio: number, transaction?: Transaction) {
+    const [fila] = await sequelize.query<{ fecha: string | null }>(`
+      WITH transferencias AS (${transferenciasUnificadas})
+      SELECT CONVERT(CHAR(10), MIN(fec_trans), 23) fecha
+      FROM transferencias
+      WHERE folio = :folio AND fol_dec = :decreto AND fec_trans IS NOT NULL
+        AND monto > 0 AND ISNULL(estado, '') <> 'ELIMINADO'
+    `, { type: QueryTypes.SELECT, replacements: { decreto, folio }, transaction });
+    return fila?.fecha ?? null;
+  },
   async resumenDecreto(decreto: string, region?: number) {
     return sequelize.query<ImportePeriodo & { folio: number }>(`
       WITH rendiciones AS (

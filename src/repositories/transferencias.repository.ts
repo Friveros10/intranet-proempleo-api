@@ -349,7 +349,6 @@ export const transferenciasRepository = {
   async registrar(
     ordinario: string,
     data: RegistrarTransferenciaInput,
-    fechaPago: string | null,
     usuario: string,
     transaction: Transaction,
   ) {
@@ -360,7 +359,7 @@ export const transferenciasRepository = {
         (ordinario, folio, correlativo, monto, estado, ingreso, ultimo_usuario, ultima_actualizacion, fec_trans, fol_dec, observaciones)
       OUTPUT INSERTED.id AS id, INSERTED.correlativo AS correlativo
       SELECT :ordinario, :folio, ISNULL(MAX(CONVERT(INT, correlativo)), 0) + 1, :monto,
-        'VIGENTE', GETDATE(), :usuario, GETDATE(), CONVERT(DATE, :fechaPago, 23), :decreto, :observaciones
+        'VIGENTE', GETDATE(), :usuario, GETDATE(), CONVERT(DATE, :fec_trans, 23), :decreto, :observaciones
       FROM transferencias WHERE ordinario = :ordinario AND folio = :folio
     `,
       {
@@ -369,7 +368,6 @@ export const transferenciasRepository = {
           ...data,
           ordinario,
           usuario,
-          fechaPago,
           observaciones: data.observaciones || null,
         },
         transaction,

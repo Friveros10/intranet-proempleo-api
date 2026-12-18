@@ -83,7 +83,7 @@ export const transferenciasController = {
       registroId: String(transferencia.id),
       detalle:
         `Ordinario ${oficio.ordinario}, decreto ${body.decreto}, proyecto ${body.folio}, transferencia N° ${transferencia.correlativo}.` +
-        ` Monto ${body.monto} CLP, fecha de pago ${valorAuditable(oficio.fecha_pago)}.` +
+        ` Monto ${body.monto} CLP, fecha de transferencia ${valorAuditable(body.fec_trans)}.` +
         ` Total transferido de ${transferidoAnterior} a ${resultado.transferido} CLP. Saldo de ${saldoAnterior} a ${resultado.saldo} CLP.` +
         (body.observaciones
           ? ` Observaciones ${valorAuditable(body.observaciones)}.`

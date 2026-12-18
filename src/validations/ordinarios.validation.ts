@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const folioOrdinario = z.string().trim().min(1).max(50);
-const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((valor) => {
+export const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((valor) => {
   const date = new Date(valor + 'T00:00:00Z');
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === valor && valor >= '1753-01-01';
 }, 'Ingresa una fecha válida.');

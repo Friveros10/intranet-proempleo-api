@@ -47,6 +47,19 @@ async function verificarSaldoTransferido(
   }
 }
 
+async function verificarFechaTransferencia(decreto: string, folio: number, fecha: string, transaction: Transaction) {
+  const primeraFecha = await repository.primeraFechaTransferencia(decreto, folio, transaction);
+  if (!primeraFecha) {
+    throw new AppError("El proyecto no tiene una transferencia registrada para este decreto.", 409);
+  }
+  if (fecha < primeraFecha) {
+    throw new AppError(
+      `La fecha del gasto no puede ser anterior a la primera transferencia (${primeraFecha.split("-").reverse().join("-")}).`,
+      409,
+    );
+  }
+}
+
 async function cambiarGasto(id: number, data: EditarDetalleGastoInput | null, usuario: string) {
   const referencia = await repository.obtenerProempleo(id);
   if (!referencia) throw new AppError("Gasto ProEmpleo no encontrado.", 404);
@@ -64,6 +77,9 @@ async function cambiarGasto(id: number, data: EditarDetalleGastoInput | null, us
       }
     }
     if (data) {
+      if (data.fecfac_detren && data.fecfac_detren !== gasto.fecfac_detren) {
+        await verificarFechaTransferencia(gasto.decreto, gasto.folio, data.fecfac_detren, transaction);
+      }
       const [anio, mes] = data.fecfac_detren?.split("-").map(Number) ?? [gasto.anio, gasto.mes];
       if (diferencia > 0n || anio * 100 + mes < gasto.anio * 100 + gasto.mes) {
         await verificarSaldoTransferido(gasto.folio, { anio, mes, monto: data.monto }, gasto, transaction);
@@ -99,7 +115,8 @@ export const detalleGastosService = {
   async buscarProyecto(decreto: string, folio: number, region?: number) {
     const { proyecto, items } = await buscarProyecto(decreto, folio, undefined, region);
     const { marco, origen, ...datos } = proyecto;
-    return { ...datos, items: items.map(({ id, nombre, saldo }) => ({ id, nombre, saldo })) };
+    const primeraFechaTransferencia = await repository.primeraFechaTransferencia(decreto, folio);
+    return { ...datos, primeraFechaTransferencia, items: items.map(({ id, nombre, saldo }) => ({ id, nombre, saldo })) };
   },
 
   async listar(query: ListarDetalleGastosQuery, region?: number) {
@@ -127,6 +144,7 @@ export const detalleGastosService = {
             409,
           );
         }
+        await verificarFechaTransferencia(data.decreto, data.folio, data.fecfac_detren, transaction);
         await verificarSaldoTransferido(data.folio, data, null, transaction);
         const resultado = await repository.crear(data, proyecto, item, usuario, transaction);
         return { resultado, region: proyecto.region, nombreItem: item.nombre };
