@@ -193,19 +193,12 @@ function validarItemsGasto(
 
 function guardarDesglose(
   data: GuardarProyectoInput,
-  usuario: string,
   transaction: Transaction,
   montoAsignado: string,
 ) {
   return repository.reemplazarGastos(
     data.fol_pro,
     data.gastos,
-    {
-      anio: data.ano_pro,
-      mes: Number(data.fecini_pro.slice(5, 7)),
-      region: data.reg_pro,
-      usuario,
-    },
     transaction,
     montoAsignado,
   );
@@ -908,7 +901,7 @@ export const proyectosService = {
           transaction,
         );
         if (data.gastos.length && montoAsignado !== null) {
-          await guardarDesglose(data, usuario, transaction, montoAsignado);
+          await guardarDesglose(data, transaction, montoAsignado);
         }
         if (actual.estado_proyecto === estados.autorizado) {
           const codigo = actual.key_imp

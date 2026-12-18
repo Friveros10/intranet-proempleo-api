@@ -2,7 +2,8 @@ import { QueryTypes, type Transaction } from "sequelize";
 import { sequelize } from "../database/sequelize";
 import { DetRendicionModel } from "../models/DetRendicion.model";
 import { DetRendicionProempleoModel } from "../models/DetRendicionProempleo.model";
-import { guardarAcumulado, guardarPresupuesto, marcaAcumulado, marcaAsiento, montosProyectoSql } from "./montosProyecto.sql";
+import { montosProyectoSql } from "./montosProyecto.sql";
+import { insertarConCorrelativo } from "./correlativosPresupuesto.sql";
 import { transferenciasUnificadas } from "./transferencias.repository";
 import type {
   CrearDetalleGastoInput,
@@ -19,7 +20,7 @@ type ProyectoGasto = {
   marco: number;
   origen: "legacy" | "proempleo";
 };
-type ItemGasto = { id: number; nombre: string | null; saldo: string; presupuesto: string; presupuestoNuevo: string | null; acumulado: string };
+type ItemGasto = { id: number; nombre: string | null; saldo: string; presupuesto: string };
 type GastoListado = {
   correlativo: number;
   folio: number;
@@ -231,9 +232,7 @@ export const detalleGastosRepository = {
       ${montosProyectoSql}
       SELECT m.item id, RTRIM(i.nom_itemGas) nombre,
         CONVERT(VARCHAR(40), m.presupuesto - m.gastado) saldo,
-        CONVERT(VARCHAR(40), m.presupuesto) presupuesto,
-        CONVERT(VARCHAR(40), m.presupuestoNuevo) presupuestoNuevo,
-        CONVERT(VARCHAR(40), m.acumulado) acumulado
+        CONVERT(VARCHAR(40), m.presupuesto) presupuesto
       FROM montos m LEFT JOIN dbo.itemgastos_unificados i ON i.corr_itemGas = m.item
       WHERE m.presupuesto > m.gastado ORDER BY m.item
     `,
@@ -247,7 +246,7 @@ export const detalleGastosRepository = {
 
   async obtenerProempleo(id: number, transaction?: Transaction) {
     const [gasto] = await sequelize.query<{
-      folio: number; item: number | null; monto: string; asiento: boolean; origen: ProyectoGasto["origen"];
+      folio: number; item: number | null; monto: string; origen: ProyectoGasto["origen"];
       decreto: string; mes: number; anio: number; region: number | null;
       nombreItem: string | null; glosa: string | null; fecfac_detren: string | null; estado: string | null;
       cheque: string | null; factura: string; egreso: string | null;
@@ -258,25 +257,13 @@ export const detalleGastosRepository = {
         RTRIM(i.nom_itemGas) nombreItem, RTRIM(r.glo_detren) glosa,
         RTRIM(r.che_detren) cheque, CONVERT(VARCHAR(40), r.fac_detren) factura, RTRIM(r.egr_detren) egreso,
         CONVERT(CHAR(10), r.fecfac_detren, 23) fecfac_detren, RTRIM(r.est_detren) estado,
-        CONVERT(BIT, CASE WHEN r.EstApr_detren = :marca THEN 1 ELSE 0 END) asiento,
         CASE WHEN p.fol_pro IS NULL THEN 'legacy' ELSE 'proempleo' END origen
       FROM ${tablaNueva} r LEFT JOIN dbo.proyectos_proempleo p ON p.fol_pro = r.fol_pro
       LEFT JOIN dbo.itemgastos_unificados i ON i.corr_itemGas = r.corr_itemgas
       WHERE r.corr_detren = :id AND NULLIF(RTRIM(r.fol_dec), '') IS NOT NULL
         AND r.fol_dec <> '00000000' AND ISNULL(r.est_detren, '') <> 'ELIMINADO'
-    `, { type: QueryTypes.SELECT, replacements: { id, marca: marcaAsiento }, transaction });
+    `, { type: QueryTypes.SELECT, replacements: { id }, transaction });
     return gasto ?? null;
-  },
-
-  async ajustarAcumulado(folio: number, item: number, diferencia: string, transaction: Transaction) {
-    const [fila] = await sequelize.query<{ item: number }>(`
-      UPDATE dbo.proitemgas_proempleo
-      SET mon_proitemgas = mon_proitemgas + CONVERT(NUMERIC(18,0), :diferencia)
-      OUTPUT INSERTED.corr_itemGas item
-      WHERE fol_pro = :folio AND corr_itemGas = :item AND obs_proitemgas = :marca
-        AND mon_proitemgas + CONVERT(NUMERIC(18,0), :diferencia) >= 0
-    `, { type: QueryTypes.SELECT, replacements: { folio, item, diferencia, marca: marcaAcumulado }, transaction });
-    return Boolean(fila);
   },
 
   async cambiar(id: number, data: EditarDetalleGastoInput | null, usuario: string, transaction: Transaction) {
@@ -306,37 +293,22 @@ export const detalleGastosRepository = {
   async crear(
     data: CrearDetalleGastoInput,
     proyecto: ProyectoGasto,
-    item: ItemGasto,
     usuario: string,
     transaction: Transaction,
   ) {
-    const partida = { folio: data.folio, item: data.item };
-    if (proyecto.origen === "proempleo" && item.presupuestoNuevo === null) {
-      await guardarPresupuesto({
-        ...partida, monto: item.presupuesto, mes: data.mes, anio: data.anio,
-        region: proyecto.region, usuario,
-      }, transaction);
-    }
-    await guardarAcumulado({
-      ...partida, monto: String(BigInt(item.acumulado) + BigInt(data.monto)),
-    }, transaction);
-    const [gasto] = await sequelize.query<{ correlativo: number }>(
-      `
-      INSERT INTO ${tablaNueva} (mes_detren, ano_detren, fol_dec, fol_pro, mon_detren,
-        che_detren, fac_detren, usu_cre, fec_cre, est_detren, corr_itemgas, egr_detren,
-        glo_detren, cod_region, EstApr_detren, fecfac_detren)
-      OUTPUT INSERTED.corr_detren correlativo
-      VALUES (:mes, :anio, :decreto, :folio, :monto, '1', 1, :usuario, GETDATE(),
-        'ACTIVO', :item, '1', :glosa, :region, :marca, CONVERT(DATE, :fecfac_detren, 23))
-    `,
+    const [gasto] = await sequelize.query<{ corr_detren: number }>(
+      insertarConCorrelativo("DETRENDICION", "detrendicion_proempleo", "corr_detren",
+        "mes_detren, ano_detren, fol_dec, fol_pro, mon_detren, che_detren, fac_detren, usu_cre, fec_cre, est_detren, corr_itemgas, egr_detren, glo_detren, cod_region, fecfac_detren",
+        ":mes, :anio, :decreto, :folio, :monto, '1', 1, :usuario, GETDATE(), 'ACTIVO', :item, '1', :glosa, :region, CONVERT(DATE, :fecfac_detren, 23)",
+      ),
       {
         type: QueryTypes.SELECT,
         replacements: {
-          ...data, glosa: data.glosa || null, region: proyecto.region, usuario, marca: marcaAsiento,
+          ...data, glosa: data.glosa || null, region: proyecto.region, usuario,
         },
         transaction,
       },
     );
-    return gasto;
+    return { correlativo: gasto.corr_detren };
   },
 };

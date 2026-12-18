@@ -85,10 +85,6 @@ async function cambiarGasto(id: number, data: EditarDetalleGastoInput | null, us
         await verificarSaldoTransferido(gasto.folio, { anio, mes, monto: data.monto }, gasto, transaction);
       }
     }
-    if (gasto.asiento && diferencia !== 0n &&
-      (gasto.item === null || !await repository.ajustarAcumulado(gasto.folio, gasto.item, String(diferencia), transaction))) {
-      throw new AppError("No se pudo ajustar el gasto acumulado del ítem.", 409);
-    }
     const resultado = await repository.cambiar(id, data, usuario, transaction);
     return { resultado, anterior: gasto };
   });
@@ -146,7 +142,7 @@ export const detalleGastosService = {
         }
         await verificarFechaTransferencia(data.decreto, data.folio, data.fecfac_detren, transaction);
         await verificarSaldoTransferido(data.folio, data, null, transaction);
-        const resultado = await repository.crear(data, proyecto, item, usuario, transaction);
+        const resultado = await repository.crear(data, proyecto, usuario, transaction);
         return { resultado, region: proyecto.region, nombreItem: item.nombre };
       },
     );

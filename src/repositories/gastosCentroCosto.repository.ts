@@ -1,6 +1,5 @@
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../database/sequelize";
-import { marcaAcumulado, marcaPresupuesto } from "./montosProyecto.sql";
 
 type Partida = { item: number | null; nombre: string | null; monto: string };
 type Marco = {
@@ -60,20 +59,13 @@ export async function consultarGastosPorCentroCosto(
       SELECT fol_dec FROM dbo.DECRETOS WHERE ISNULL(est_dec, '') <> 'ELIMINADO'
       UNION SELECT fol_dec FROM dbo.decretos_proempleo WHERE ISNULL(est_dec, '') <> 'ELIMINADO'
     ), presupuestoBase AS (
-      SELECT b.fol_pro, b.corr_itemGas item, CAST(b.mon_proitemgas AS DECIMAL(38,0)) monto, 0 nuevo
+      SELECT b.fol_pro, b.corr_itemGas item, CAST(b.mon_proitemgas AS DECIMAL(38,0)) monto
       FROM dbo.PROITEMGAS b JOIN proyectosInforme p ON p.fol_pro = b.fol_pro AND p.origen = 'legacy'
       UNION ALL
-      SELECT b.fol_pro, b.corr_itemGas, CAST(b.mon_proitemgas AS DECIMAL(38,0)), 0
+      SELECT b.fol_pro, b.corr_itemGas, CAST(b.mon_proitemgas AS DECIMAL(38,0))
       FROM dbo.proitemgas_proempleo b JOIN proyectosInforme p ON p.fol_pro = b.fol_pro
-      WHERE ISNULL(b.obs_proitemgas, '') <> :marcaAcumulado
-      UNION ALL
-      SELECT g.fol_pro, g.corr_itemgas, CAST(g.mon_detren AS DECIMAL(38,0)), 1
-      FROM dbo.detrendicion_proempleo g JOIN proyectosInforme p ON p.fol_pro = g.fol_pro
-      WHERE g.fol_dec = '00000000' AND g.glo_detren = :marcaPresupuesto
-        AND ISNULL(g.est_detren, '') <> 'ELIMINADO'
     ), presupuestoProyecto AS (
-      SELECT item, COALESCE(SUM(CASE WHEN nuevo = 1 THEN monto END),
-        SUM(CASE WHEN nuevo = 0 THEN monto END), 0) monto
+      SELECT item, SUM(monto) monto
       FROM presupuestoBase WHERE item IS NOT NULL GROUP BY fol_pro, item
     ), rendiciones AS (
       SELECT fol_pro, fol_dec, corr_itemgas, mes_detren, ano_detren, mon_detren, cod_region, est_detren FROM dbo.DETRENDICION
@@ -111,7 +103,7 @@ export async function consultarGastosPorCentroCosto(
       CONVERT(VARCHAR(40), v.monto)
     FROM movimientos v LEFT JOIN dbo.itemgastos_unificados i ON i.corr_itemGas = v.item
     ORDER BY marco, glosa, nombre, item, anio, mes
-  `, { type: QueryTypes.SELECT, replacements: { decreto, origen, region: region ?? null, marcaAcumulado, marcaPresupuesto } });
+  `, { type: QueryTypes.SELECT, replacements: { decreto, origen, region: region ?? null } });
 
   return {
     programas: filas.filter((fila) => fila.tipo === "marco").map(({ marco, glosa, programa, nombreGlosa, anioMarco }) =>

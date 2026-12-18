@@ -974,14 +974,13 @@ export const proyectosRepository = {
   async reemplazarGastos(
     folio: number,
     gastos: GastoProyectoInput[],
-    contexto: { anio: number; mes: number; region: number; usuario: string },
     transaction: Transaction,
     montoAsignado: string,
   ) {
     const replacements = { folio, origen: "proempleo" };
     const montos = await sequelize.query<{ item: number; minimo: string; presupuesto: string }>(`
       ${montosProyectoSql}
-      SELECT item, CONVERT(VARCHAR(40), CASE WHEN gastado > rendido THEN gastado ELSE rendido END) minimo,
+      SELECT item, CONVERT(VARCHAR(40), gastado) minimo,
         CONVERT(VARCHAR(40), presupuesto) presupuesto
       FROM montos
     `, { type: QueryTypes.SELECT, replacements, transaction });
@@ -999,7 +998,7 @@ export const proyectosRepository = {
         throw new AppError("El presupuesto del ítem no puede ser menor que el gasto ya registrado.", 409);
       }
       const partida = { folio, item: gasto.corr_itemGas };
-      await guardarPresupuesto({ ...partida, ...contexto, monto: gasto.mon_proitemgas }, transaction);
+      await guardarPresupuesto({ ...partida, monto: gasto.mon_proitemgas }, transaction);
     }
   },
 
