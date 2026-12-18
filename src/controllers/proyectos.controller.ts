@@ -218,9 +218,9 @@ export const proyectosController = {
     );
     const detalle = cambios.flatMap((fila) =>
       diferenciasAuditables(
-        { direccion: fila.direccionAnterior, horario: fila.horarioAnterior },
-        { direccion: fila.direccion, horario: fila.horario },
-        [["direccion", "Dirección de trabajo"], ["horario", "Horario"]],
+        { direccion: fila.direccionAnterior, horario: fila.horarioAnterior, funcion: fila.funcionAnterior, lugar: fila.lugarAnterior },
+        { direccion: fila.direccion, horario: fila.horario, funcion: fila.funcion, lugar: fila.lugar },
+        [["direccion", "Dirección de trabajo"], ["horario", "Horario"], ["funcion", "Función"], ["lugar", "Lugar de trabajo"]],
       ),
     );
     auditar(req, usuarioId, "PROYECTO_BENEFICIARIO_ACTUALIZADO", params.folio, region,

@@ -26,6 +26,8 @@ export interface BenProProempleo {
   sit_fec: Date | null;
   sit_usu: string | null;
   dir_benpro: string | null;
+  funcion_benpro: string | null;
+  lugar_benpro: string | null;
   horario_benpro: string | null;
   horario_benproJson: string | null;
   usu_mod: string | null;
@@ -59,6 +61,8 @@ export class BenProProempleoModel
   declare sit_fec: Date | null;
   declare sit_usu: string | null;
   declare dir_benpro: string | null;
+  declare funcion_benpro: string | null;
+  declare lugar_benpro: string | null;
   declare horario_benpro: string | null;
   declare horario_benproJson: string | null;
   declare usu_mod: string | null;
@@ -88,6 +92,8 @@ BenProProempleoModel.init(
     sit_fec: DataTypes.DATE,
     sit_usu: DataTypes.STRING,
     dir_benpro: DataTypes.STRING,
+    funcion_benpro: DataTypes.STRING(250),
+    lugar_benpro: DataTypes.STRING(250),
     horario_benpro: DataTypes.STRING(255),
     horario_benproJson: { type: 'NVARCHAR(MAX)', allowNull: true },
     usu_mod: DataTypes.STRING,

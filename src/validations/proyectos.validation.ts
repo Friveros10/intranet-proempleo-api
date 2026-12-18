@@ -95,7 +95,9 @@ export const eliminarProyectoSchema = z.object({
 
 export const cambiarEstadoProyectoSchema = z.object({
   params: z.object({ folio: id }),
-  body: z.object({ accion: z.enum(["revisar", "aprobar", "autorizar"]) }).strict(),
+  body: z
+    .object({ accion: z.enum(["revisar", "aprobar", "autorizar"]) })
+    .strict(),
 });
 
 export const listarBeneficiariosProyectoSchema = z.object({
@@ -133,9 +135,17 @@ export const horarioSemanalSchema = z
         colacion: z.object({ entrada: hora, salida: hora }).strict().optional(),
       })
       .strict()
-      .refine(({ entrada, salida, colacion }) => !colacion ||
-        (entrada < colacion.entrada && colacion.entrada < colacion.salida && colacion.salida < salida),
-      { path: ["colacion"], message: "La colación debe empezar y terminar dentro de la jornada" }),
+      .refine(
+        ({ entrada, salida, colacion }) =>
+          !colacion ||
+          (entrada < colacion.entrada &&
+            colacion.entrada < colacion.salida &&
+            colacion.salida < salida),
+        {
+          path: ["colacion"],
+          message: "La colación debe empezar y terminar dentro de la jornada",
+        },
+      ),
   )
   .min(1, "Ingresa el horario de al menos un día")
   .max(DIAS_HORARIO.length)
@@ -157,6 +167,8 @@ export const agregarBeneficiarioProyectoSchema = z.object({
         .trim()
         .min(1, "La dirección de trabajo es obligatoria")
         .max(250),
+      funcion_benpro: z.string().trim().max(250).optional(),
+      lugar_benpro: z.string().trim().max(250).optional(),
       horario_benproJson: horarioSemanalSchema,
     })
     .strict(),
@@ -189,14 +201,18 @@ export const actualizarHorarioBeneficiarioSchema =
           .min(1, "La dirección de trabajo es obligatoria")
           .max(250)
           .optional(),
+        funcion_benpro: z.string().trim().max(250).optional(),
+        lugar_benpro: z.string().trim().max(250).optional(),
         horario_benproJson: horarioSemanalSchema.optional(),
       })
       .strict()
       .refine(
         (data) =>
           data.dir_benpro !== undefined ||
-          data.horario_benproJson !== undefined,
-        "Ingresa una dirección de trabajo o un horario",
+          data.horario_benproJson !== undefined ||
+          data.funcion_benpro !== undefined ||
+          data.lugar_benpro !== undefined,
+        "Ingresa al menos un dato de trabajo",
       ),
   });
 
@@ -218,6 +234,8 @@ export const vincularBeneficiariosSchema = z.object({
             .object({
               rut: z.number().int().positive(),
               dir_benpro: z.string().trim().min(1).max(250).optional(),
+              funcion_benpro: z.string().trim().max(250).optional(),
+              lugar_benpro: z.string().trim().max(250).optional(),
               horario_benproJson: horarioSemanalSchema.optional(),
             })
             .strict(),
@@ -246,7 +264,10 @@ const gastoSchema = z
     compaGas: monto.optional(),
   })
   .strict()
-  .transform(({ corr_itemGas, mon_proitemgas }) => ({ corr_itemGas, mon_proitemgas }));
+  .transform(({ corr_itemGas, mon_proitemgas }) => ({
+    corr_itemGas,
+    mon_proitemgas,
+  }));
 
 export const guardarProyectoSchema = z.object({
   body: z
@@ -276,7 +297,8 @@ export const guardarProyectoSchema = z.object({
     })
     .strict()
     .refine((body) => body.coberturaAdmin === (body.banco_pro === null), {
-      message: "Selecciona un proyecto del banco o la opción de gastos de personal y administración",
+      message:
+        "Selecciona un proyecto del banco o la opción de gastos de personal y administración",
       path: ["banco_pro"],
     })
     .refine((body) => body.fecter_pro >= body.fecini_pro, {

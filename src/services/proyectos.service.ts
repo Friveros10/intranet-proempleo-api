@@ -568,6 +568,8 @@ export const proyectosService = {
       anio: number;
       mes: number;
       dir_benpro: string;
+      funcion_benpro?: string;
+      lugar_benpro?: string;
       horario_benproJson: HorarioSemanal;
     },
     usuario: string,
@@ -651,14 +653,17 @@ export const proyectosService = {
                 horario_benproJson: original.horario_benproJson,
               };
           const dir_benpro = fila.dir_benpro ?? original.dir_benpro;
+          const funcion_benpro = fila.funcion_benpro ?? original.funcion_benpro;
+          const lugar_benpro = fila.lugar_benpro ?? original.lugar_benpro;
           huboCambios ||=
             dir_benpro?.trim() !== original.dir_benpro?.trim() ||
-            horario.horario_benpro !== original.horario_benpro;
-          return { rut: fila.rut, dir_benpro, ...horario };
+            horario.horario_benpro !== original.horario_benpro ||
+            funcion_benpro !== original.funcion_benpro || lugar_benpro !== original.lugar_benpro;
+          return { rut: fila.rut, dir_benpro, funcion_benpro, lugar_benpro, ...horario };
         });
         if (!huboCambios && !data.confirmarSinCambios) {
           throw new AppError(
-            "Confirma la vinculación sin modificar horario ni dirección de trabajo",
+            "Confirma la vinculación sin modificar datos de trabajo",
             409,
           );
         }
@@ -708,7 +713,7 @@ export const proyectosService = {
     folio: number,
     rut: number,
     periodo: { anio: number; mes: number },
-    data: { dir_benpro?: string; horario_benproJson?: HorarioSemanal },
+    data: { dir_benpro?: string; funcion_benpro?: string; lugar_benpro?: string; horario_benproJson?: HorarioSemanal },
     usuario: string,
   ) {
     return sequelize.transaction(async (transaction) => {
@@ -725,6 +730,8 @@ export const proyectosService = {
       await validarPlazoBeneficiarios(folio, periodo, transaction);
       const datos = {
         dir_benpro: data.dir_benpro,
+        funcion_benpro: data.funcion_benpro,
+        lugar_benpro: data.lugar_benpro,
         ...(data.horario_benproJson &&
           prepararHorario(data.horario_benproJson)),
       };

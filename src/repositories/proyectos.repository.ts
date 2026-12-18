@@ -452,9 +452,12 @@ export const proyectosRepository = {
   },
 
   async gastos(
-    folio: number, origen: OrigenMarco, transaction?: Transaction,
+    folio: number,
+    origen: OrigenMarco,
+    transaction?: Transaction,
   ): Promise<GastoProyecto[]> {
-    return sequelize.query<GastoProyecto>(`
+    return sequelize.query<GastoProyecto>(
+      `
       ${montosProyectoSql}, items AS (
         SELECT item FROM montos
         UNION SELECT i.corr_itemGas FROM dbo.itemgastos_unificados i
@@ -467,7 +470,9 @@ export const proyectosRepository = {
       FROM items t LEFT JOIN montos m ON m.item = t.item
       LEFT JOIN dbo.itemgastos_unificados i ON i.corr_itemGas = t.item
       ORDER BY t.item
-    `, { replacements: { folio, origen }, type: QueryTypes.SELECT, transaction });
+    `,
+      { replacements: { folio, origen }, type: QueryTypes.SELECT, transaction },
+    );
   },
 
   periodosBeneficiarios(folio: number): Promise<PeriodoBeneficiarios[]> {
@@ -506,6 +511,8 @@ export const proyectosRepository = {
       nombreComuna: string | null;
       est_benpro: string | null;
       dir_benpro: string | null;
+      funcion_benpro?: string | null;
+      lugar_benpro?: string | null;
       horario_benpro: string | null;
       horario_benproJson: string | null;
       asignacionOrigen: OrigenMarco | null;
@@ -519,10 +526,11 @@ export const proyectosRepository = {
       WITH asignacionesBase AS (
         SELECT fol_pro, ano_BenPro AS anio, mes_benpro AS mes, rut_ben, est_benpro, dir_benpro, com_ben,
           CAST(NULL AS VARCHAR(255)) AS horario_benpro, CAST(NULL AS NVARCHAR(MAX)) AS horario_benproJson,
+          CAST(NULL AS NVARCHAR(250)) AS funcion_benpro, CAST(NULL AS NVARCHAR(250)) AS lugar_benpro,
           'legacy' AS asignacionOrigen FROM dbo.BENPRO
         UNION ALL
         SELECT fol_pro, ano_BenPro, mes_benpro, rut_ben, est_benpro, dir_benpro, com_ben, horario_benpro,
-          horario_benproJson, 'proempleo' FROM dbo.benpro_proempleo
+          horario_benproJson, funcion_benpro, lugar_benpro, 'proempleo' FROM dbo.benpro_proempleo
       ), asignaciones AS (
         SELECT *, ROW_NUMBER() OVER (
           PARTITION BY fol_pro, anio, mes, rut_ben
@@ -533,7 +541,7 @@ export const proyectosRepository = {
         FROM dbo.beneficiarios_consulta WHERE est_ben IS NULL OR RTRIM(est_ben) <> 'ELIMINADO'
       ), filtrados AS (
         SELECT a.rut_ben, b.dig_ben, b.nom_ben, b.pat_ben, b.mat_ben, c.nom_com AS nombreComuna,
-          a.dir_benpro, a.horario_benpro, a.horario_benproJson, a.est_benpro, a.asignacionOrigen
+          a.dir_benpro, a.horario_benpro, a.horario_benproJson, a.funcion_benpro, a.lugar_benpro, a.est_benpro, a.asignacionOrigen
         FROM asignaciones a LEFT JOIN beneficiarios b ON b.rut_ben = a.rut_ben AND b.prioridad = 1
         LEFT JOIN dbo.COMUNAS c ON c.cod_com = a.com_ben
         WHERE a.fol_pro = :folio AND a.anio = :anio AND a.mes = :mes
@@ -601,7 +609,8 @@ export const proyectosRepository = {
   },
 
   async marcosDecretosGastos(folio: number, transaction?: Transaction) {
-    return sequelize.query<{ corr_mar: number | null }>(`
+    return sequelize.query<{ corr_mar: number | null }>(
+      `
       WITH asociaciones AS (
         SELECT fol_dec, est_decpro FROM dbo.DECPRO WHERE fol_pro = :folio
         UNION ALL SELECT fol_dec, est_decpro FROM dbo.decpro_proempleo WHERE fol_pro = :folio
@@ -616,11 +625,14 @@ export const proyectosRepository = {
       INNER JOIN decretos h ON h.fol_dec = a.fol_dec AND ISNULL(h.est_dec, '') <> 'ELIMINADO'
       LEFT JOIN detalles d ON d.fol_dec = a.fol_dec AND d.corr_mar > 0
       WHERE ISNULL(a.est_decpro, '') <> 'ELIMINADO'
-    `, { replacements: { folio }, type: QueryTypes.SELECT, transaction });
+    `,
+      { replacements: { folio }, type: QueryTypes.SELECT, transaction },
+    );
   },
 
   async montoDecretosActivos(folio: number, transaction?: Transaction) {
-    const [fila] = await sequelize.query<{ monto: string | null }>(`
+    const [fila] = await sequelize.query<{ monto: string | null }>(
+      `
       WITH asociaciones AS (
         SELECT fol_dec, mon_decpro, est_decpro FROM dbo.DECPRO WHERE fol_pro = :folio
         UNION ALL SELECT fol_dec, mon_decpro, est_decpro FROM dbo.decpro_proempleo WHERE fol_pro = :folio
@@ -632,23 +644,36 @@ export const proyectosRepository = {
       FROM asociaciones a
       WHERE ISNULL(a.est_decpro, '') <> 'ELIMINADO'
         AND EXISTS (SELECT 1 FROM decretos d WHERE d.fol_dec = a.fol_dec AND ISNULL(d.est_dec, '') <> 'ELIMINADO')
-    `, { replacements: { folio }, type: QueryTypes.SELECT, transaction });
+    `,
+      { replacements: { folio }, type: QueryTypes.SELECT, transaction },
+    );
     return fila?.monto ?? null;
   },
 
   async sincronizarMontoDecretos(folio: number, transaction: Transaction) {
-    const monto = await this.montoDecretosActivos(folio, transaction) ?? "0";
+    const monto = (await this.montoDecretosActivos(folio, transaction)) ?? "0";
     if (BigInt(monto) > 999999999999999999n) {
-      throw new AppError("El total asignado al proyecto supera el máximo de 18 dígitos.", 409);
+      throw new AppError(
+        "El total asignado al proyecto supera el máximo de 18 dígitos.",
+        409,
+      );
     }
-    await sequelize.query(`
+    await sequelize.query(
+      `
       UPDATE dbo.proyectos_proempleo SET mon_pro = :monto WHERE fol_pro = :folio
-    `, { replacements: { folio, monto }, transaction });
+    `,
+      { replacements: { folio, monto }, transaction },
+    );
     return monto;
   },
 
-  async vincularMarcoGastos(folio: number, marco: number, transaction: Transaction) {
-    await sequelize.query(`
+  async vincularMarcoGastos(
+    folio: number,
+    marco: number,
+    transaction: Transaction,
+  ) {
+    await sequelize.query(
+      `
       UPDATE p SET corr_mar = m.corr_mar, subtitulo_mar = ISNULL(m.subtitulo_mar, 0),
         item_mar = ISNULL(m.item_mar, 0), linea_mar = ISNULL(m.linea_mar, 0)
       FROM dbo.proyectos_proempleo p
@@ -657,7 +682,9 @@ export const proyectosRepository = {
         UNION ALL SELECT corr_mar, subtitulo_mar, item_mar, linea_mar FROM dbo.marco_proempleo
       ) m ON m.corr_mar = :marco
       WHERE p.fol_pro = :folio AND ISNULL(p.corr_mar, 0) <= 0
-    `, { replacements: { folio, marco }, transaction });
+    `,
+      { replacements: { folio, marco }, transaction },
+    );
   },
 
   async existeBeneficiario(
@@ -733,6 +760,8 @@ export const proyectosRepository = {
       anio: number;
       mes: number;
       dir_benpro: string | null;
+      funcion_benpro?: string | null;
+      lugar_benpro?: string | null;
       horario_benpro: string | null;
       horario_benproJson: HorarioSemanal | null;
       com_ben: number | null;
@@ -744,9 +773,9 @@ export const proyectosRepository = {
       `
       ${reservarCorrelativo("beneficiario")}
       INSERT INTO dbo.benpro_proempleo
-        (ano_BenPro, mes_benpro, fol_pro, rut_ben, com_ben, cor_benpro, est_benpro, usu_cre, fec_cre, dir_benpro, horario_benpro, horario_benproJson)
+        (ano_BenPro, mes_benpro, fol_pro, rut_ben, com_ben, cor_benpro, est_benpro, usu_cre, fec_cre, dir_benpro, horario_benpro, horario_benproJson, funcion_benpro, lugar_benpro)
       SELECT :anio, :mes, :folio, :rut, :comuna,
-        @correlativo, 'ACTIVO', :usuario, GETDATE(), :direccion, :horario, :horarioJson
+        @correlativo, 'ACTIVO', :usuario, GETDATE(), :direccion, :horario, :horarioJson, :funcion, :lugar
       FROM dbo.beneficiarios_consulta b WHERE b.rut_ben=:rut
       ORDER BY CASE b.origen WHEN 'proempleo' THEN 0 ELSE 1 END OFFSET 0 ROWS FETCH NEXT 1 ROW ONLY`,
       {
@@ -757,6 +786,8 @@ export const proyectosRepository = {
           anio: data.anio,
           mes: data.mes,
           direccion: data.dir_benpro,
+          funcion: data.funcion_benpro ?? null,
+          lugar: data.lugar_benpro ?? null,
           horario: data.horario_benpro,
           horarioJson: data.horario_benproJson
             ? JSON.stringify(data.horario_benproJson)
@@ -775,6 +806,8 @@ export const proyectosRepository = {
     periodo: { anio: number; mes: number },
     data: {
       dir_benpro?: string;
+      funcion_benpro?: string;
+      lugar_benpro?: string;
       horario_benpro?: string;
       horario_benproJson?: HorarioSemanal;
     },
@@ -785,15 +818,23 @@ export const proyectosRepository = {
       id: number;
       direccionAnterior: string | null;
       direccion: string | null;
+      funcionAnterior: string | null;
+      funcion: string | null;
+      lugarAnterior: string | null;
+      lugar: string | null;
       horarioAnterior: string | null;
       horario: string | null;
     }>(
       `
       UPDATE dbo.benpro_proempleo SET dir_benpro = COALESCE(:direccion, dir_benpro),
+        funcion_benpro = COALESCE(:funcion, funcion_benpro),
+        lugar_benpro = COALESCE(:lugar, lugar_benpro),
         horario_benpro = COALESCE(:horario, horario_benpro),
         horario_benproJson = COALESCE(:horarioJson, horario_benproJson),
         usu_mod = :usuario, fec_mod = GETDATE()
       OUTPUT INSERTED.id, DELETED.dir_benpro AS direccionAnterior, INSERTED.dir_benpro AS direccion,
+        DELETED.funcion_benpro AS funcionAnterior, INSERTED.funcion_benpro AS funcion,
+        DELETED.lugar_benpro AS lugarAnterior, INSERTED.lugar_benpro AS lugar,
         DELETED.horario_benpro AS horarioAnterior, INSERTED.horario_benpro AS horario
       WHERE fol_pro = :folio AND rut_ben = :rut AND ano_BenPro = :anio AND mes_benpro = :mes
         AND (est_benpro IS NULL OR RTRIM(est_benpro) <> 'ELIMINADO')`,
@@ -805,6 +846,8 @@ export const proyectosRepository = {
           ...periodo,
           usuario,
           direccion: data.dir_benpro ?? null,
+          funcion: data.funcion_benpro ?? null,
+          lugar: data.lugar_benpro ?? null,
           horario: data.horario_benpro ?? null,
           horarioJson: data.horario_benproJson
             ? JSON.stringify(data.horario_benproJson)
@@ -978,27 +1021,54 @@ export const proyectosRepository = {
     montoAsignado: string,
   ) {
     const replacements = { folio, origen: "proempleo" };
-    const montos = await sequelize.query<{ item: number; minimo: string; presupuesto: string }>(`
+    const montos = await sequelize.query<{
+      item: number;
+      minimo: string;
+      presupuesto: string;
+    }>(
+      `
       ${montosProyectoSql}
       SELECT item, CONVERT(VARCHAR(40), gastado) minimo,
         CONVERT(VARCHAR(40), presupuesto) presupuesto
       FROM montos
-    `, { type: QueryTypes.SELECT, replacements, transaction });
-    const minimoPorItem = new Map(montos.map((fila) => [fila.item, fila.minimo]));
+    `,
+      { type: QueryTypes.SELECT, replacements, transaction },
+    );
+    const minimoPorItem = new Map(
+      montos.map((fila) => [fila.item, fila.minimo]),
+    );
 
-    const presupuestos = new Map(montos.map((fila) => [fila.item, BigInt(fila.presupuesto)]));
-    for (const gasto of gastos) presupuestos.set(gasto.corr_itemGas, BigInt(gasto.mon_proitemgas));
-    const total = [...presupuestos.values()].reduce((suma, monto) => suma + monto, 0n);
+    const presupuestos = new Map(
+      montos.map((fila) => [fila.item, BigInt(fila.presupuesto)]),
+    );
+    for (const gasto of gastos)
+      presupuestos.set(gasto.corr_itemGas, BigInt(gasto.mon_proitemgas));
+    const total = [...presupuestos.values()].reduce(
+      (suma, monto) => suma + monto,
+      0n,
+    );
     if (total > BigInt(montoAsignado)) {
-      throw new AppError("El presupuesto distribuido supera el monto asignado por los decretos.", 409);
+      throw new AppError(
+        "El presupuesto distribuido supera el monto asignado por los decretos.",
+        409,
+      );
     }
 
     for (const gasto of gastos) {
-      if (BigInt(gasto.mon_proitemgas) < BigInt(minimoPorItem.get(gasto.corr_itemGas) ?? "0")) {
-        throw new AppError("El presupuesto del ítem no puede ser menor que el gasto ya registrado.", 409);
+      if (
+        BigInt(gasto.mon_proitemgas) <
+        BigInt(minimoPorItem.get(gasto.corr_itemGas) ?? "0")
+      ) {
+        throw new AppError(
+          "El presupuesto del ítem no puede ser menor que el gasto ya registrado.",
+          409,
+        );
       }
       const partida = { folio, item: gasto.corr_itemGas };
-      await guardarPresupuesto({ ...partida, monto: gasto.mon_proitemgas }, transaction);
+      await guardarPresupuesto(
+        { ...partida, monto: gasto.mon_proitemgas },
+        transaction,
+      );
     }
   },
 
@@ -1013,7 +1083,15 @@ export const proyectosRepository = {
        SET estado_proyecto = :estado, usu_apr = COALESCE(:usuario, usu_apr),
            key_imp = COALESCE(:codigo, key_imp)
        WHERE fol_pro = :folio`,
-      { replacements: { folio, estado, usuario: aprobacion.usuario ?? null, codigo: aprobacion.codigo ?? null }, transaction },
+      {
+        replacements: {
+          folio,
+          estado,
+          usuario: aprobacion.usuario ?? null,
+          codigo: aprobacion.codigo ?? null,
+        },
+        transaction,
+      },
     );
   },
 
